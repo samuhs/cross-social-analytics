@@ -6,12 +6,15 @@ from datetime import UTC, datetime, timedelta
 
 from app.models.schemas import MatchSuggestionsRequest, VideoRow
 from app.services.analytics import (
+    compute_cross_platform,
     compute_insights,
     compute_match_suggestions,
     compute_modified_z_scores,
     compute_outliers,
+    compute_overview,
     compute_rolling_median,
     compute_theil_sen,
+    compute_trends,
 )
 from app.services.csv_parser import compute_video_derived_fields
 
@@ -197,3 +200,63 @@ def test_assisted_matcher_suggests_cross_platform_only_without_auto_merge() -> N
     assert suggestion.confidence >= 0.7
     # Source video must NOT be silently mutated
     assert videos[1].content_id is None
+
+
+def test_views_trend_excludes_maturing_videos_from_slope_and_rolling_median() -> None:
+    t0 = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
+    mature_views = [1000, 1500, 2000, 2500, 3000]
+    videos = [
+        _make_video(
+            video_id=f"mature_{i}",
+            views=v,
+            published_at=t0 + timedelta(days=i * 3),
+        )
+        for i, v in enumerate(mature_views)
+    ]
+    # Add two recent maturing (<48h) videos with tiny early views at the right edge
+    videos.append(_make_video(video_id="fresh_1", views=50, age_hours=12.0))
+    videos.append(_make_video(video_id="fresh_2", views=40, age_hours=6.0))
+
+    res = compute_trends("test", pages=[], videos=videos, metric="views", granularity="video")
+    cons = res.consolidated
+    # Slope is fitted ONLY on the 5 mature videos (steady +500/step upward trend)
+    assert cons.sample_size_n == 5
+    assert cons.direction == "up"
+    assert cons.slope == 500.0
+    # All 7 videos remain in points; maturing points have rolling_median=None
+    assert len(cons.points) == 7
+    maturing_pts = [pt for pt in cons.points if pt.maturing]
+    assert len(maturing_pts) == 2
+    assert all(pt.rolling_median is None for pt in maturing_pts)
+    assert all(pt.rolling_median is not None for pt in cons.points if not pt.maturing)
+
+
+def test_overview_median_video_views_matches_cross_platform_mature_median() -> None:
+    videos = [
+        _make_video(video_id="tt_1", platform="tiktok", content_id="CID-1", views=4000),
+        _make_video(video_id="tt_2", platform="tiktok", content_id="CID-2", views=6000),
+        _make_video(
+            video_id="tt_fresh",
+            platform="tiktok",
+            content_id="CID-3",
+            views=100,
+            age_hours=10.0,
+        ),
+        _make_video(video_id="yt_1", platform="youtube", content_id="CID-1", views=3000),
+        _make_video(video_id="yt_2", platform="youtube", content_id="CID-2", views=5000),
+        _make_video(
+            video_id="yt_fresh",
+            platform="youtube",
+            content_id="CID-3",
+            views=80,
+            age_hours=8.0,
+        ),
+    ]
+
+    overview = compute_overview("test", pages=[], videos=videos)
+    cross = compute_cross_platform("test", videos=videos)
+
+    ov_medians = {p.platform: p.median_video_views for p in overview.platforms}
+    assert ov_medians["tiktok"] == cross.platform_median_views["tiktok"] == 5000.0
+    assert ov_medians["youtube"] == cross.platform_median_views["youtube"] == 4000.0
+    assert overview.median_video_views == 4500.0

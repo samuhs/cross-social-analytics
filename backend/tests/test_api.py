@@ -66,7 +66,17 @@ def test_demo_analytics_endpoints_end_to_end() -> None:
 
     trends_vid = client.get("/api/v1/datasets/demo/trends?metric=views&granularity=video")
     assert trends_vid.status_code == 200
-    assert trends_vid.json()["consolidated"]["sample_size_n"] == 58
+    tv_cons = trends_vid.json()["consolidated"]
+    # Only mature videos fit the cumulative views trend; all 58 appear in points
+    assert tv_cons["sample_size_n"] == ov_json["mature_videos"]
+    assert tv_cons["sample_size_n"] < ov_json["total_videos"]
+    assert len(tv_cons["points"]) == ov_json["total_videos"]
+    assert all(
+        pt["rolling_median"] is None for pt in tv_cons["points"] if pt["maturing"] is True
+    )
+    # Overview per-platform medians match cross-platform mature medians
+    ov_plat_medians = {p["platform"]: p["median_video_views"] for p in ov_json["platforms"]}
+    assert ov_plat_medians == cross_json["platform_median_views"]
 
     trends_page = client.get(
         "/api/v1/datasets/demo/trends?metric=views&granularity=page&platforms=tiktok,youtube"

@@ -204,6 +204,7 @@ def compute_overview(
 
         latest_followers = p_pages[-1].followers_total if p_pages else None
         total_page_views = sum(pg.views for pg in p_pages) if p_pages else None
+        views_median_pool = mature if mature else p_vids
 
         platform_summaries.append(
             PlatformOverview(
@@ -212,7 +213,7 @@ def compute_overview(
                 mature_videos_count=len(mature),
                 maturing_videos_count=len(maturing),
                 total_video_views=sum(v.views for v in p_vids),
-                median_video_views=_median_or_none([v.views for v in p_vids]),
+                median_video_views=_median_or_none([v.views for v in views_median_pool]),
                 median_core_engagement_rate=_median_or_none(
                     [v.core_engagement_rate for v in p_vids]
                 ),
@@ -224,8 +225,10 @@ def compute_overview(
             )
         )
 
-    mature_total = sum(1 for v in f_videos if not v.maturing)
+    mature_videos_list = [v for v in f_videos if not v.maturing]
+    mature_total = len(mature_videos_list)
     maturing_total = len(f_videos) - mature_total
+    overall_views_pool = mature_videos_list if mature_videos_list else f_videos
 
     return OverviewResponse(
         dataset_id=dataset_id,
@@ -238,7 +241,7 @@ def compute_overview(
         mature_videos=mature_total,
         maturing_videos=maturing_total,
         total_video_views=sum(v.views for v in f_videos),
-        median_video_views=_median_or_none([v.views for v in f_videos]),
+        median_video_views=_median_or_none([v.views for v in overall_views_pool]),
         median_core_engagement_rate=_median_or_none([v.core_engagement_rate for v in f_videos]),
         median_shares_per_1k=_median_or_none([v.shares_per_1k for v in f_videos]),
         median_followers_per_1k=_median_or_none([v.followers_per_1k for v in f_videos]),
@@ -358,9 +361,19 @@ def _build_trend_series(
     labels: list[str | None],
     maturing_flags: list[bool | None],
     window: int,
+    exclude_maturing: bool = False,
 ) -> TrendSeries:
-    rolled = compute_rolling_median(values, window=window)
-    n, slope, intercept, direction = compute_theil_sen(values)
+    if exclude_maturing:
+        mature_indices = [idx for idx, mat in enumerate(maturing_flags) if not mat]
+        mature_vals = [values[idx] for idx in mature_indices]
+        mature_rolled = compute_rolling_median(mature_vals, window=window)
+        rolled: list[float | None] = [None] * len(values)
+        for idx, rval in zip(mature_indices, mature_rolled, strict=True):
+            rolled[idx] = rval
+        n, slope, intercept, direction = compute_theil_sen(mature_vals)
+    else:
+        rolled = compute_rolling_median(values, window=window)
+        n, slope, intercept, direction = compute_theil_sen(values)
     points = [
         TrendPoint(
             timestamp=ts,
@@ -454,6 +467,8 @@ def compute_trends(
             p for p in PLATFORMS_ORDER if any(v.platform == p for v in f_videos)
         ]
 
+        exclude_maturing = metric == "views"
+
         consolidated = _build_trend_series(
             scope="consolidated",
             metric=metric,
@@ -463,6 +478,7 @@ def compute_trends(
             labels=[v.video_id for v in f_videos],
             maturing_flags=[v.maturing for v in f_videos],
             window=rolling_window,
+            exclude_maturing=exclude_maturing,
         )
 
         by_platform = []
@@ -478,6 +494,7 @@ def compute_trends(
                     labels=[v.video_id for v in p_vids],
                     maturing_flags=[v.maturing for v in p_vids],
                     window=rolling_window,
+                    exclude_maturing=exclude_maturing,
                 )
             )
 

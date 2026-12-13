@@ -371,9 +371,12 @@ def generate_videos(rng: random.Random) -> list[dict[str, object]]:
                 # Explicit hook-vs-depth contrast cases
                 if content_id == "CID-002":  # Strong hook + steep drop-off
                     retention_3s = 86.5
+                    retention_5s = round(retention_3s - rng.uniform(8.0, 14.0), 2)
                     completion_rate = 14.2
                 elif content_id == "CID-013":  # Modest hook + deep watch
                     retention_3s = 49.0
+                    retention_5s = round(retention_3s - rng.uniform(3.0, 6.0), 2)
+                    retention_30s = min(retention_30s, round(retention_5s - 1.5, 2))
                     completion_rate = 44.8
                 avg_watch: float | None = round(dur_jitter * (completion_rate / 100.0 + 0.28), 2)
                 stayed_to_watch: float | None = None  # Structural null on TikTok

@@ -9,7 +9,7 @@ Interactive OpenAPI docs: `http://localhost:8000/docs` | Raw schema: `http://loc
 - **Null semantics:** Empty CSV cells are preserved as JSON `null` and **never** coerced to `0`. Derived ratios return `null` when preconditions are unmet (`views == 0` for `core_engagement_rate`, `views < 100` for `shares_per_1k` / `followers_per_1k`, or `followers_gained == null`).
 - **Platform query filter (`platforms`):** Accepts either comma-separated values (`?platforms=tiktok,youtube`) or repeated query parameters (`?platforms=tiktok&platforms=youtube`). Allowed values: `tiktok`, `youtube`, `instagram`.
 - **Date filters (`date_from`, `date_to`):** ISO `YYYY-MM-DD`, inclusive.
-- **Maturation flag:** `age_days = (collected_at - published_at)` in days. Videos with `age_days < 2.0` (`< 48h`) are marked `maturing: true` and excluded from outlier detection (returned separately in `excluded_maturing`).
+- **Maturation flag:** `age_days = (collected_at - published_at)` in days. Videos with `age_days < 2.0` (`< 48h`) are marked `maturing: true` and excluded from outlier detection (returned separately in `excluded_maturing`), cumulative `views` trend fits/rolling medians, and platform/overall `median_video_views` calculations.
 
 ---
 
@@ -105,6 +105,8 @@ Preloaded with `dataset_id = "demo"`.
 
 Query params: `platforms`, `date_from`, `date_to`
 
+> `median_video_views` (overall and per-platform) is computed over mature (`maturing == false`) videos — matching `/cross-platform`'s `platform_median_views` — falling back to all videos only when no mature videos exist in the filtered slice.
+
 ```json
 {
   "dataset_id": "demo",
@@ -147,7 +149,9 @@ Query params: `platforms`, `date_from`, `date_to`
 
 `GET /api/v1/datasets/{dataset_id}/cross-platform`
 
-Query params: `platforms`, `date_from`, `date_to`, `min_platforms` (int, default `2`, range `1..3`)
+Query params: `platforms`, `date_from`, `date_to`
+
+> `median_video_views` (overall and per-platform) is computed over mature (`maturing == false`) videos — matching `/cross-platform`'s `platform_median_views` — falling back to all videos only when no mature videos exist in the filtered slice., `min_platforms` (int, default `2`, range `1..3`)
 
 Groups videos by `content_id` and normalizes each platform's views against its own platform median (`relative_views_vs_platform_median`).
 
@@ -200,7 +204,7 @@ Query params:
   - Page granularity: `views`, `followers_total`, `followers_net`, `likes`, `comments`, `shares`, `saves`, `profile_visits`, `unique_viewers`, `watch_time_hours`, `impressions`, `ctr_pct`, `core_engagement_rate`
 - `granularity`: `video` (default) | `page` | `weekly` | `daily`
 
-Uses trailing rolling median (`window=4`) and Theil-Sen slope (`scipy.stats.theilslopes`). `direction` is `up` | `flat` | `down` **only when `sample_size_n >= 5`**, otherwise `insufficient_data`.
+Uses trailing rolling median (`window=4`) and Theil-Sen slope (`scipy.stats.theilslopes`). `direction` is `up` | `flat` | `down` **only when `sample_size_n >= 5`**, otherwise `insufficient_data`. For cumulative `views` on `granularity=video`, `maturing` (`< 48h`) videos are excluded from the Theil-Sen slope fit and rolling median calculation to avoid right-edge drag; maturing videos remain in `points` with `maturing: true` and `rolling_median: null`.
 
 ```json
 {
