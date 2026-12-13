@@ -4,10 +4,13 @@ Open-source cross-platform social media analytics engine and dashboard for **Tik
 
 Upload CSV exports (or explore the built-in 100% synthetic demo dataset) to compare normalized cross-platform performance, track robust trends with rolling medians and Theil-Sen slopes, detect MAD-based outliers while shielding maturing (`< 48h`) videos, surface evidence-backed insights, and match unlinked cross-posted videos with human confirmation.
 
-## Quickstart (Docker)
+## Quickstart (Full-Stack Docker)
 
 ```bash
-docker compose up --build -d
+docker compose up --build -d --wait
+# Dashboard UI (Nginx proxying /api -> backend:8000):
+open http://localhost:3000
+# Backend API directly:
 curl http://localhost:8000/health
 curl http://localhost:8000/api/v1/datasets/demo/overview
 ```
@@ -20,7 +23,9 @@ Stop the stack:
 docker compose down
 ```
 
-## Local Development (`uv`)
+## Local Development
+
+**Backend (`uv`)**:
 
 ```bash
 cd backend
@@ -28,12 +33,20 @@ uv sync --group dev
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
-Run linter and tests:
+**Frontend (Vite + React 19 + Motion)**:
 
 ```bash
-cd backend
-uv run ruff check . ../scripts
-uv run pytest -v
+cd frontend
+npm ci
+npm run dev
+# Opens http://localhost:3000 targeting VITE_API_BASE_URL (default http://localhost:8000)
+```
+
+Run linters, typechecks, and tests:
+
+```bash
+cd backend && uv run ruff check . ../scripts && uv run pytest -v
+cd frontend && npm run typecheck && npm run lint && npm run test && npm run build
 ```
 
 Regenerate the synthetic demo dataset and header-only CSV templates (fixed seed `42`):
