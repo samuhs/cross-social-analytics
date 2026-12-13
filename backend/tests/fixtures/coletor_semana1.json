@@ -1,0 +1,122 @@
+{
+  "coletado_em": "2026-12-03 ~15:00 BRT",
+  "resumo_semanal": {
+    "tiktok": {
+      "views": 20500,
+      "seguidores": 4100
+    },
+    "youtube": {
+      "views": 12200,
+      "inscritos": 2900
+    },
+    "instagram": {
+      "views": 9600,
+      "seguidores": 3200
+    }
+  },
+  "videos": {
+    "tiktok": [
+      {
+        "video_id": "tt_synth_001",
+        "titulo": "Guia pratico de SQLite local para dashboards",
+        "publicado_em": "2026-12-01T14:00:00-03:00",
+        "coletado_em": "2026-12-03",
+        "views": "12,4 mil",
+        "likes": 940,
+        "comentarios": 52,
+        "compartilhamentos": 118,
+        "salvamentos": 240,
+        "espectadores": 9800,
+        "espectadores_unicos": 9120,
+        "tempo_medio_assistido": "24,5s",
+        "duracao_s": "45s",
+        "retencao_3s_pct": "68,2%",
+        "assistiu_ate_o_fim_pct": "31,0%",
+        "url": "https://www.tiktok.com/@synthlab/video/tt_synth_001"
+      },
+      {
+        "video_id": "tt_synth_week1_only",
+        "titulo": "Checklist de testes rapidos em Python",
+        "publicado_em": "2026-12-02T17:00:00-03:00",
+        "coletado_em": "2026-12-03",
+        "views": 6000,
+        "likes": 410,
+        "comentarios": 19,
+        "compartilhamentos": 34,
+        "salvamentos": 75,
+        "duracao_s": 38,
+        "url": "https://www.tiktok.com/@synthlab/video/tt_synth_week1_only"
+      },
+      {
+        "video_id": "tt_synth_same_day",
+        "titulo": "Microdica de indexes no SQLite",
+        "publicado_em": "2026-12-03T12:00:00-03:00",
+        "coletado_em": "2026-12-03",
+        "views": 2100,
+        "likes": 135,
+        "comentarios": 9,
+        "compartilhamentos": 14,
+        "duracao_s": 28
+      }
+    ],
+    "youtube": [
+      {
+        "video_id": "yt_synth_001",
+        "titulo": "Guia pratico de SQLite local para dashboards #shorts",
+        "publicado_brt": "2026-12-01 14:30 BRT",
+        "visualizacoes": 8400,
+        "curtidas": 620,
+        "comentarios": 31,
+        "compartilhamentos": 44,
+        "inscritos_ganhos": 48,
+        "tempo_assistido_h": "42,5 h",
+        "publico_espectadores": 6850,
+        "tempo_medio_assistido": "0:27",
+        "duracao": "0:45",
+        "continuou_assistindo_pct": "74,5%",
+        "url": "https://www.youtube.com/shorts/yt_synth_001"
+      },
+      {
+        "video_id": "yt_synth_002",
+        "titulo": "Comparando formatos de exportacao CSV e JSON",
+        "publicado_brt": "2026-11-29 11:00 BRT",
+        "visualizacoes": 3800,
+        "curtidas": 215,
+        "comentarios": 12,
+        "compartilhamentos": 15,
+        "inscritos_ganhos": "134-135",
+        "tempo_assistido_h": "12,4h",
+        "publico_espectadores": 3020,
+        "duracao": "0:52"
+      }
+    ],
+    "instagram": [
+      {
+        "post_id": "180999000111",
+        "titulo_legenda": "Guia pratico de SQLite local para dashboards",
+        "publicado_em": "2026-12-01T15:00:00-03:00",
+        "reproducoes": 5800,
+        "curtidas": 490,
+        "comentarios": 26,
+        "compartilhamentos": 72,
+        "salvamentos": 185,
+        "contas_engajadas": 640,
+        "espectadores": 4920,
+        "duracao_s": 45,
+        "url": "https://www.instagram.com/reel/SynthReel01/"
+      },
+      {
+        "shortcode": "SynthPost02",
+        "titulo_legenda": "Resumo visual de metricas de retencao",
+        "publicado_em": "2026-11-30T18:00:00-03:00",
+        "reproducoes": 3800,
+        "curtidas": 310,
+        "comentarios": 15,
+        "compartilhamentos": 29,
+        "salvamentos": 112,
+        "contas_engajadas": 410,
+        "url": null
+      }
+    ]
+  }
+}
