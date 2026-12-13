@@ -149,9 +149,7 @@ Query params: `platforms`, `date_from`, `date_to`
 
 `GET /api/v1/datasets/{dataset_id}/cross-platform`
 
-Query params: `platforms`, `date_from`, `date_to`
-
-> `median_video_views` (overall and per-platform) is computed over mature (`maturing == false`) videos — matching `/cross-platform`'s `platform_median_views` — falling back to all videos only when no mature videos exist in the filtered slice., `min_platforms` (int, default `2`, range `1..3`)
+Query params: `platforms`, `date_from`, `date_to`, `min_platforms` (int, default `2`, range `1..3`)
 
 Groups videos by `content_id` and normalizes each platform's views against its own platform median (`relative_views_vs_platform_median`).
 
