@@ -1,6 +1,8 @@
 # CSV Preparation & Upload Guide
 
-`cross-social-analytics` accepts two standardized UTF-8 CSV files: **`videos.csv`** (per-video snapshots across platforms) and **`pages.csv`** (periodic channel/account snapshots). You can upload either file or both together from the dashboard **Upload CSV** button (`POST /api/v1/datasets/upload`).
+> **Looking for v0.2 generic CSV/JSON import, Coletor de Métricas dict exports, PT/EN aliases, or multi-snapshot appending?** See [`docs/import-guide.md`](import-guide.md).
+
+`cross-social-analytics` accepts two standardized UTF-8 CSV files: **`videos.csv`** (per-video snapshots across platforms) and **`pages.csv`** (periodic channel/account snapshots). You can import files via the 3-step **Import Data** modal (`POST /api/v1/datasets/import/preview` + `/commit`) or upload canonical CSVs directly via `POST /api/v1/datasets/upload`.
 
 ## Downloading Clean Templates
 
