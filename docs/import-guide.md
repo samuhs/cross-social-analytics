@@ -140,9 +140,11 @@ When a video row carries a date-only `collected_at` / `coletado_em` (`YYYY-MM-DD
 - If `POST /api/v1/datasets/import/preview` recognizes `0` valid rows (e.g., an unrecognized JSON shape or unmapped required columns), it emits a clear warning; the **Import & Map** UI displays a crimson blocking banner (`"Nenhuma linha reconhecida no arquivo — verifique o formato/mapeamento"`) and disables **Commit Import**.
 - Calling `POST /api/v1/datasets/import/commit` with `0` valid rows returns **HTTP `422`** with a descriptive `detail` message and creates **no** empty dataset.
 
-### Dynamic `age_days` and `maturing`
-- On deduplicated analytics endpoints (`/overview`, `/cross-platform`, `/trends`, `/outliers`, `/insights`), `age_days` and `maturing` (`age_days < 2.0`, `< 48h`) are computed dynamically relative to the dataset's latest snapshot timestamp (`max(collected_at)` across the dataset). A video collected only in week 1 exits `maturing` automatically once a week-2 collection arrives.
-- Historical points inside `/snapshots/evolution` preserve their snapshot-time `age_days` and `maturing` flags so early observations remain marked as hollow amber rings on the evolution curve.
+### Dynamic `age_days` and `maturing` (Known v0.2 Limitation)
+- On deduplicated analytics endpoints (`/overview`, `/cross-platform`, `/trends`, `/outliers`, `/insights`), `age_days` and `maturing` (`age_days < 2.0`, `< 48h`) are computed dynamically relative to the dataset's latest snapshot timestamp (`max(collected_at)` across the dataset).
+- **Known limitation in v0.2:** If a video was captured *only* in an earlier week when it was `< 2 days` old and is never re-collected in later weeks, advancing `max(collected_at)` causes that frozen immature snapshot to be treated as mature — biasing mature median baselines (measured bias of approximately **+3.6%** on the median).
+- **Planned fix in v0.3:** Introduce a **collection-time maturity cutoff** (`< 2 days` at the moment the snapshot was captured) so frozen immature snapshots are not folded into mature medians. See the v0.3 plan in [`docs/roadmap.md`](roadmap.md) and [`ADR-09` in `docs/product-decisions.md`](product-decisions.md#adr-09-dynamic-maturing-in-v021-and-collection-time-maturity-cutoff-deferred-to-v03).
+- Historical points inside `/snapshots/evolution` already preserve their snapshot-time `age_days` and `maturing` flags so early observations remain marked as hollow amber rings on the evolution curve.
 
 ---
 
