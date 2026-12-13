@@ -59,6 +59,9 @@ VIDEOS_OPTIONAL_COLUMNS = [
     "retention_5s_pct",
     "retention_30s_pct",
     "stayed_to_watch_pct",
+    "watch_time_hours",
+    "audience_viewers",
+    "engaged_accounts",
     "url",
 ]
 VIDEOS_ALL_COLUMNS = VIDEOS_REQUIRED_COLUMNS + VIDEOS_OPTIONAL_COLUMNS
@@ -87,6 +90,8 @@ VIDEOS_INT_FIELDS = {
     "reposts",
     "followers_gained",
     "unique_viewers",
+    "audience_viewers",
+    "engaged_accounts",
 }
 VIDEOS_FLOAT_FIELDS = {
     "duration_sec",
@@ -96,6 +101,7 @@ VIDEOS_FLOAT_FIELDS = {
     "retention_5s_pct",
     "retention_30s_pct",
     "stayed_to_watch_pct",
+    "watch_time_hours",
 }
 
 
@@ -210,8 +216,10 @@ def compute_video_derived_fields(
     followers_gained: int | None,
     published_at: datetime,
     collected_at: datetime,
+    reference_at: datetime | None = None,
 ) -> dict[str, Any]:
-    age_days = round((collected_at - published_at).total_seconds() / 86400.0, 4)
+    ref_dt = reference_at if reference_at is not None else collected_at
+    age_days = round((ref_dt - published_at).total_seconds() / 86400.0, 4)
     maturing = age_days < 2.0
     core_engagement_rate = (
         round(((likes + comments + shares) / views) * 100.0, 4) if views > 0 else None

@@ -9,7 +9,7 @@ Interactive OpenAPI docs: `http://localhost:8000/docs` | Raw schema: `http://loc
 - **Null semantics:** Empty CSV cells are preserved as JSON `null` and **never** coerced to `0`. Derived ratios return `null` when preconditions are unmet (`views == 0` for `core_engagement_rate`, `views < 100` for `shares_per_1k` / `followers_per_1k`, or `followers_gained == null`).
 - **Platform query filter (`platforms`):** Accepts either comma-separated values (`?platforms=tiktok,youtube`) or repeated query parameters (`?platforms=tiktok&platforms=youtube`). Allowed values: `tiktok`, `youtube`, `instagram`.
 - **Date filters (`date_from`, `date_to`):** ISO `YYYY-MM-DD`, inclusive.
-- **Maturation flag:** `age_days = (collected_at - published_at)` in days. Videos with `age_days < 2.0` (`< 48h`) are marked `maturing: true` and excluded from outlier detection (returned separately in `excluded_maturing`), cumulative `views` trend fits/rolling medians, and platform/overall `median_video_views` calculations.
+- **Maturation flag (dynamic):** For deduplicated analytics endpoints (`/overview`, `/cross-platform`, `/trends`, `/outliers`, `/insights`), `age_days` and `maturing` (`age_days < 2.0`, `< 48h`) are evaluated dynamically against the dataset's latest snapshot timestamp (`max(collected_at)` across the dataset) so videos appearing only in an older collection never stay permanently `maturing`. Historical points in `/snapshots/evolution` retain their snapshot-time `age_days` and `maturing` values. Videos with `maturing: true` are excluded from outlier detection (returned separately in `excluded_maturing`), cumulative `views` trend fits/rolling medians, and platform/overall `median_video_views`.
 
 ---
 
@@ -399,9 +399,16 @@ Matches unmatched videos (`content_id == null`) against videos on **different pl
 
 ---
 
-## 11. Generic CSV / JSON Import (Preview & Commit — v0.2)
+## 11. Generic CSV / JSON Import (Preview & Commit — v0.2 / v0.2.1)
 
-Supports raw CSV files with arbitrary headers and flat or nested weekly JSON exports (PT/EN alias mapping + null-safe normalizers for `"0:56"`, `"26,4%"`, `"+1"`, `"9.292"`, `"9,3 mil"`, `"2026-12-13 ~12:45 BRT"`, and `collected_at` fallback).
+Supports raw CSV files with arbitrary headers and flat or nested weekly JSON exports — including `videos` as a per-platform dict (`{"tiktok": [...], "youtube": [...], "instagram": [...]}`), top-level `resumo_semanal` (ignored cleanly), `plataformas.{tiktok,youtube,instagram}`, and PT/EN alias mapping + null-safe normalizers (`"0:56"`, `"26,4%"`, `"+1"`, `"9.292"`, `"9,3 mil"`, `"2026-12-13 ~12:45 BRT"`).
+
+**v0.2.1 Normalization & Ingestion Rules:**
+- **Instagram canonical `video_id`:** Extracted from the video URL (`/reel/<code>/`, `/p/<code>/`, `/tv/<code>/`), falling back to `shortcode` / `post_id` / `video_id`.
+- **Date-only `collected_at`:** When a row's `collected_at` is date-only (`YYYY-MM-DD`) and matches the top-level `coletado_em` calendar date, it inherits the full timestamp and timezone from the top-level `coletado_em`. Otherwise it stays at `YYYY-MM-DDT00:00:00Z` without shifting the calendar day.
+- **Additional aliases & nullable columns:** `espectadores_unicos` / `espectadores` → `unique_viewers` (prefers `espectadores_unicos`), `tempo_medio_assistido` → `avg_watch_time_sec`, `tempo_assistido_h` → `watch_time_hours`, `publico_espectadores` → `audience_viewers`, `contas_engajadas` → `engaged_accounts`.
+- **Upsert preservation:** Re-importing a snapshot on `(dataset_id, platform, video_id, collected_at)` uses `COALESCE(excluded.col, existing.col)` so partial re-imports with `null` never erase previously stored non-null values.
+- **Empty-import guard:** `import/preview` emits a warning when 0 valid rows are recognized; `import/commit` returns **HTTP 422** without creating an empty dataset.
 
 ### Preview (Zero DB Writes)
 
@@ -540,7 +547,7 @@ All standard analytics endpoints (`/overview`, `/cross-platform`, `/trends`, `/o
 
 `POST /api/v1/datasets/{dataset_id}/match-confirmations`
 
-Confirm a group (auto-generates `CID-xxx` if `content_id` is omitted; overlaid automatically on all analytics endpoints and future snapshots):
+Confirm a group (auto-generates `CID-xxx` if `content_id` is omitted; overlaid automatically on all analytics endpoints and future snapshots). Returns **HTTP 422** if any referenced `(platform, video_id)` does not exist in the dataset:
 
 ```json
 {

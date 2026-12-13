@@ -82,8 +82,13 @@ VIDEO_ALIAS_MAP: dict[str, str] = {
     "novos_seguidores": "followers_gained",
     "unique_viewers": "unique_viewers",
     "espectadores_unicos": "unique_viewers",
+    "espectadores": "unique_viewers",
     "alcance": "unique_viewers",
     "reach": "unique_viewers",
+    "audience_viewers": "audience_viewers",
+    "publico_espectadores": "audience_viewers",
+    "engaged_accounts": "engaged_accounts",
+    "contas_engajadas": "engaged_accounts",
     # duration & retention
     "duration_sec": "duration_sec",
     "duracao_s": "duration_sec",
@@ -91,7 +96,11 @@ VIDEO_ALIAS_MAP: dict[str, str] = {
     "duration": "duration_sec",
     "avg_watch_time_sec": "avg_watch_time_sec",
     "tempo_medio_assistido_s": "avg_watch_time_sec",
+    "tempo_medio_assistido": "avg_watch_time_sec",
     "tempo_medio": "avg_watch_time_sec",
+    "watch_time_hours": "watch_time_hours",
+    "tempo_assistido_h": "watch_time_hours",
+    "tempo_assistido_horas": "watch_time_hours",
     "completion_rate_pct": "completion_rate_pct",
     "assistiu_ate_o_fim_pct": "completion_rate_pct",
     "porcentagem_media_vista_pct": "completion_rate_pct",
@@ -150,8 +159,11 @@ INT_VIDEO_FIELDS = {
     "reposts",
     "followers_gained",
     "unique_viewers",
+    "audience_viewers",
+    "engaged_accounts",
 }
 DURATION_VIDEO_FIELDS = {"duration_sec", "avg_watch_time_sec"}
+HOURS_VIDEO_FIELDS = {"watch_time_hours"}
 PCT_VIDEO_FIELDS = {
     "completion_rate_pct",
     "retention_3s_pct",
@@ -159,6 +171,89 @@ PCT_VIDEO_FIELDS = {
     "retention_30s_pct",
     "stayed_to_watch_pct",
 }
+
+# Higher number wins when multiple source columns map to the same canonical field
+ALIAS_PRIORITY: dict[str, int] = {
+    "unique_viewers": 30,
+    "espectadores_unicos": 25,
+    "espectadores": 15,
+    "alcance": 10,
+    "reach": 10,
+    "shortcode": 25,
+    "video_id": 20,
+    "post_id": 15,
+    "id": 10,
+}
+
+_IG_URL_SHORTCODE_RE = re.compile(r"/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)(?:/|\?|$)")
+_DATE_ONLY_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})$")
+
+
+def extract_instagram_shortcode(url: str | None) -> str | None:
+    if not url:
+        return None
+    match = _IG_URL_SHORTCODE_RE.search(url.strip())
+    return match.group(1) if match else None
+
+
+def _parse_date_only(raw: Any) -> date | None:
+    if not isinstance(raw, str):
+        return None
+    match = _DATE_ONLY_RE.match(raw.strip())
+    if not match:
+        return None
+    try:
+        return date.fromisoformat(match.group(1))
+    except ValueError:
+        return None
+
+
+def _extract_leading_date(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    match = re.match(r"^\s*(\d{4}-\d{2}-\d{2})\b", raw)
+    if not match:
+        return None
+    try:
+        return date.fromisoformat(match.group(1))
+    except ValueError:
+        return None
+
+
+def normalize_hours(
+    raw: Any,
+    col: str,
+    row_num: int,
+    warnings: list[ImportWarningItem],
+) -> float | None:
+    val = _unwrap_dict_value(raw)
+    if _is_empty(val):
+        return None
+    if isinstance(val, bool):
+        warnings.append(
+            ImportWarningItem(row=row_num, column=col, message=f"Unexpected boolean '{val}'")
+        )
+        return None
+    if isinstance(val, int | float):
+        if not math.isfinite(float(val)):
+            return None
+        return round(float(val), 4)
+    text = str(val).strip()
+    match = re.match(
+        r"^(\d+(?:[.,]\d+)?)\s*(?:h|hr|hrs|hora|horas|hours?)?$",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        return round(float(match.group(1).replace(",", ".")), 4)
+    warnings.append(
+        ImportWarningItem(
+            row=row_num,
+            column=col,
+            message=f"Unparseable hours value '{text}' preserved as null",
+        )
+    )
+    return None
 
 
 @dataclass
@@ -530,9 +625,16 @@ def _extract_json_rows(
         return video_rows, page_rows, top_collected
 
     if isinstance(payload, dict):
-        if isinstance(payload.get("videos"), list):
-            for entry in payload["videos"]:
+        videos_node = payload.get("videos")
+        if isinstance(videos_node, list):
+            for entry in videos_node:
                 _append_video(entry, None, top_collected)
+        elif isinstance(videos_node, dict):
+            for key, block in videos_node.items():
+                plat = normalize_platform(key)
+                if plat is not None:
+                    _process_platform_block(block, plat, top_collected)
+
         if isinstance(payload.get("pages"), list):
             for entry in payload["pages"]:
                 _append_page(entry, None, top_collected)
@@ -545,6 +647,8 @@ def _extract_json_rows(
                     _process_platform_block(block, plat, top_collected)
 
         for key, value in payload.items():
+            if key in ("videos", "pages", "plataformas", "platforms", "resumo_semanal"):
+                continue
             plat = normalize_platform(key)
             if plat is not None:
                 _process_platform_block(value, plat, top_collected)
@@ -726,9 +830,7 @@ def ingest_content(
                 errors=errors,
             )
         for raw_row in reader:
-            cleaned_row = {
-                k.strip(): v for k, v in raw_row.items() if k is not None
-            }
+            cleaned_row = {k.strip(): v for k, v in raw_row.items() if k is not None}
             if all(_is_empty(v) for v in cleaned_row.values()):
                 continue
             raw_rows.append(cleaned_row)
@@ -746,7 +848,9 @@ def ingest_content(
 
     # Pre-parse fallback collected_at once if present
     fallback_collected_dt: datetime | None = None
+    fallback_local_date: date | None = None
     if fallback_collected_str:
+        fallback_local_date = _extract_leading_date(fallback_collected_str)
         fallback_collected_dt = normalize_timestamp(
             fallback_collected_str, "collected_at", 0, warnings
         )
@@ -757,13 +861,18 @@ def ingest_content(
     for idx, raw_row in enumerate(raw_rows):
         row_num = idx + row_offset
         mapped: dict[str, Any] = {}
+        mapped_priority: dict[str, int] = {}
         for src_col, raw_val in raw_row.items():
             canonical = inferred.get(src_col)
             if canonical is None:
                 continue
-            # Prefer first non-empty value if multiple aliases map to the same canonical field
-            if canonical not in mapped or _is_empty(mapped[canonical]):
+            prio = ALIAS_PRIORITY.get(normalize_key(src_col), 20)
+            has_existing = canonical in mapped and not _is_empty(mapped[canonical])
+            if not has_existing or (
+                not _is_empty(raw_val) and prio > mapped_priority.get(canonical, -1)
+            ):
                 mapped[canonical] = raw_val
+                mapped_priority[canonical] = prio
 
         row_errors: list[ValidationErrorItem] = []
         platform = normalize_platform(mapped.get("platform"))
@@ -780,8 +889,15 @@ def ingest_content(
                 )
             )
 
+        url_raw = mapped.get("url")
+        url = None if _is_empty(url_raw) else str(url_raw).strip()
+
         video_id_raw = mapped.get("video_id")
         video_id = None if _is_empty(video_id_raw) else str(video_id_raw).strip()
+        if platform == "instagram":
+            ig_code = extract_instagram_shortcode(url)
+            if ig_code:
+                video_id = ig_code
         if video_id is None:
             row_errors.append(
                 ValidationErrorItem(
@@ -815,7 +931,20 @@ def ingest_content(
                 )
             )
 
-        col_dt = normalize_timestamp(mapped.get("collected_at"), "collected_at", row_num, warnings)
+        raw_col_at = mapped.get("collected_at")
+        date_only_col = _parse_date_only(raw_col_at)
+        if (
+            date_only_col is not None
+            and fallback_collected_dt is not None
+            and (
+                date_only_col == fallback_local_date
+                or date_only_col == fallback_collected_dt.date()
+            )
+        ):
+            col_dt: datetime | None = fallback_collected_dt
+        else:
+            col_dt = normalize_timestamp(raw_col_at, "collected_at", row_num, warnings)
+
         if col_dt is None and fallback_collected_dt is not None:
             col_dt = fallback_collected_dt
             warnings.append(
@@ -850,8 +979,6 @@ def ingest_content(
 
         content_id_raw = mapped.get("content_id")
         content_id = None if _is_empty(content_id_raw) else str(content_id_raw).strip()
-        url_raw = mapped.get("url")
-        url = None if _is_empty(url_raw) else str(url_raw).strip()
 
         payload_dict: dict[str, Any] = {
             "content_id": content_id,
@@ -878,6 +1005,9 @@ def ingest_content(
 
         for col in DURATION_VIDEO_FIELDS:
             payload_dict[col] = normalize_duration(mapped.get(col), col, row_num, warnings)
+
+        for col in HOURS_VIDEO_FIELDS:
+            payload_dict[col] = normalize_hours(mapped.get(col), col, row_num, warnings)
 
         for col in PCT_VIDEO_FIELDS:
             payload_dict[col] = normalize_percentage(mapped.get(col), col, row_num, warnings)
@@ -923,9 +1053,19 @@ def ingest_content(
         pages_total += len(parsed_pages.rows) + len(parsed_pages.errors)
         errors.extend(parsed_pages.errors)
 
+    if len(videos) == 0 and len(pages) == 0:
+        warnings.append(
+            ImportWarningItem(
+                row=None,
+                column=None,
+                message=(
+                    "No valid rows recognized in file — check the file structure or column mapping."
+                ),
+            )
+        )
+
     null_counts = {
-        col: sum(1 for v in videos if getattr(v, col) is None)
-        for col in VIDEOS_ALL_COLUMNS
+        col: sum(1 for v in videos if getattr(v, col) is None) for col in VIDEOS_ALL_COLUMNS
     }
 
     return IngestResult(

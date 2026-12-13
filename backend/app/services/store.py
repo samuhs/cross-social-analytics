@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS video_snapshots (
     retention_5s_pct REAL,
     retention_30s_pct REAL,
     stayed_to_watch_pct REAL,
+    watch_time_hours REAL,
+    audience_viewers INTEGER,
+    engaged_accounts INTEGER,
     url TEXT,
     UNIQUE(dataset_id, platform, video_id, collected_at),
     FOREIGN KEY(dataset_id) REFERENCES datasets(dataset_id) ON DELETE CASCADE
@@ -115,6 +118,23 @@ CREATE TABLE IF NOT EXISTS match_rejections (
     FOREIGN KEY(dataset_id) REFERENCES datasets(dataset_id) ON DELETE CASCADE
 );
 """
+
+
+VIDEO_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("watch_time_hours", "REAL"),
+    ("audience_viewers", "INTEGER"),
+    ("engaged_accounts", "INTEGER"),
+)
+
+
+class MissingVideosError(ValueError):
+    """Raised when confirm_match references videos absent from the dataset."""
+
+    def __init__(self, missing: list[str]) -> None:
+        self.missing = missing
+        super().__init__(
+            f"Cannot confirm match: video(s) not found in dataset: {', '.join(missing)}"
+        )
 
 
 def _parse_utc_dt(raw: str) -> datetime:
@@ -211,11 +231,18 @@ class DatasetStore:
     def _init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            existing_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(video_snapshots)").fetchall()
+            }
+            for col_name, col_type in VIDEO_MIGRATION_COLUMNS:
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE video_snapshots ADD COLUMN {col_name} {col_type}")
 
     def _row_to_video(
         self,
         row: sqlite3.Row,
         links: dict[tuple[str, str], str],
+        reference_at: datetime | None = None,
     ) -> VideoRow:
         pub_dt = _parse_utc_dt(row["published_at"])
         col_dt = _parse_utc_dt(row["collected_at"])
@@ -228,6 +255,7 @@ class DatasetStore:
             followers_gained=row["followers_gained"],
             published_at=pub_dt,
             collected_at=col_dt,
+            reference_at=reference_at,
         )
         return VideoRow(
             content_id=content_id,
@@ -251,6 +279,9 @@ class DatasetStore:
             retention_5s_pct=row["retention_5s_pct"],
             retention_30s_pct=row["retention_30s_pct"],
             stayed_to_watch_pct=row["stayed_to_watch_pct"],
+            watch_time_hours=row["watch_time_hours"],
+            audience_viewers=row["audience_viewers"],
+            engaged_accounts=row["engaged_accounts"],
             url=row["url"],
             **derived,
         )
@@ -310,31 +341,58 @@ class DatasetStore:
                     published_at, collected_at, views, likes, comments, shares,
                     duration_sec, saves, reposts, followers_gained, unique_viewers,
                     avg_watch_time_sec, completion_rate_pct, retention_3s_pct,
-                    retention_5s_pct, retention_30s_pct, stayed_to_watch_pct, url
+                    retention_5s_pct, retention_30s_pct, stayed_to_watch_pct,
+                    watch_time_hours, audience_viewers, engaged_accounts, url
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?
                 )
                 ON CONFLICT(dataset_id, platform, video_id, collected_at) DO UPDATE SET
                     content_id = COALESCE(excluded.content_id, video_snapshots.content_id),
-                    title = excluded.title,
-                    published_at = excluded.published_at,
-                    views = excluded.views,
-                    likes = excluded.likes,
-                    comments = excluded.comments,
-                    shares = excluded.shares,
-                    duration_sec = excluded.duration_sec,
-                    saves = excluded.saves,
-                    reposts = excluded.reposts,
-                    followers_gained = excluded.followers_gained,
-                    unique_viewers = excluded.unique_viewers,
-                    avg_watch_time_sec = excluded.avg_watch_time_sec,
-                    completion_rate_pct = excluded.completion_rate_pct,
-                    retention_3s_pct = excluded.retention_3s_pct,
-                    retention_5s_pct = excluded.retention_5s_pct,
-                    retention_30s_pct = excluded.retention_30s_pct,
-                    stayed_to_watch_pct = excluded.stayed_to_watch_pct,
-                    url = excluded.url
+                    title = COALESCE(excluded.title, video_snapshots.title),
+                    published_at = COALESCE(excluded.published_at, video_snapshots.published_at),
+                    views = COALESCE(excluded.views, video_snapshots.views),
+                    likes = COALESCE(excluded.likes, video_snapshots.likes),
+                    comments = COALESCE(excluded.comments, video_snapshots.comments),
+                    shares = COALESCE(excluded.shares, video_snapshots.shares),
+                    duration_sec = COALESCE(excluded.duration_sec, video_snapshots.duration_sec),
+                    saves = COALESCE(excluded.saves, video_snapshots.saves),
+                    reposts = COALESCE(excluded.reposts, video_snapshots.reposts),
+                    followers_gained = COALESCE(
+                        excluded.followers_gained, video_snapshots.followers_gained
+                    ),
+                    unique_viewers = COALESCE(
+                        excluded.unique_viewers, video_snapshots.unique_viewers
+                    ),
+                    avg_watch_time_sec = COALESCE(
+                        excluded.avg_watch_time_sec, video_snapshots.avg_watch_time_sec
+                    ),
+                    completion_rate_pct = COALESCE(
+                        excluded.completion_rate_pct, video_snapshots.completion_rate_pct
+                    ),
+                    retention_3s_pct = COALESCE(
+                        excluded.retention_3s_pct, video_snapshots.retention_3s_pct
+                    ),
+                    retention_5s_pct = COALESCE(
+                        excluded.retention_5s_pct, video_snapshots.retention_5s_pct
+                    ),
+                    retention_30s_pct = COALESCE(
+                        excluded.retention_30s_pct, video_snapshots.retention_30s_pct
+                    ),
+                    stayed_to_watch_pct = COALESCE(
+                        excluded.stayed_to_watch_pct, video_snapshots.stayed_to_watch_pct
+                    ),
+                    watch_time_hours = COALESCE(
+                        excluded.watch_time_hours, video_snapshots.watch_time_hours
+                    ),
+                    audience_viewers = COALESCE(
+                        excluded.audience_viewers, video_snapshots.audience_viewers
+                    ),
+                    engaged_accounts = COALESCE(
+                        excluded.engaged_accounts, video_snapshots.engaged_accounts
+                    ),
+                    url = COALESCE(excluded.url, video_snapshots.url)
                 """,
                 (
                     dataset_id,
@@ -359,6 +417,9 @@ class DatasetStore:
                     vid.retention_5s_pct,
                     vid.retention_30s_pct,
                     vid.stayed_to_watch_pct,
+                    vid.watch_time_hours,
+                    vid.audience_viewers,
+                    vid.engaged_accounts,
                     vid.url,
                 ),
             )
@@ -372,19 +433,27 @@ class DatasetStore:
                     unique_viewers, watch_time_hours, impressions, ctr_pct
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(dataset_id, platform, date) DO UPDATE SET
-                    period_days = excluded.period_days,
-                    views = excluded.views,
-                    followers_total = excluded.followers_total,
-                    followers_net = excluded.followers_net,
-                    likes = excluded.likes,
-                    comments = excluded.comments,
-                    shares = excluded.shares,
-                    saves = excluded.saves,
-                    profile_visits = excluded.profile_visits,
-                    unique_viewers = excluded.unique_viewers,
-                    watch_time_hours = excluded.watch_time_hours,
-                    impressions = excluded.impressions,
-                    ctr_pct = excluded.ctr_pct
+                    period_days = COALESCE(excluded.period_days, page_snapshots.period_days),
+                    views = COALESCE(excluded.views, page_snapshots.views),
+                    followers_total = COALESCE(
+                        excluded.followers_total, page_snapshots.followers_total
+                    ),
+                    followers_net = COALESCE(excluded.followers_net, page_snapshots.followers_net),
+                    likes = COALESCE(excluded.likes, page_snapshots.likes),
+                    comments = COALESCE(excluded.comments, page_snapshots.comments),
+                    shares = COALESCE(excluded.shares, page_snapshots.shares),
+                    saves = COALESCE(excluded.saves, page_snapshots.saves),
+                    profile_visits = COALESCE(
+                        excluded.profile_visits, page_snapshots.profile_visits
+                    ),
+                    unique_viewers = COALESCE(
+                        excluded.unique_viewers, page_snapshots.unique_viewers
+                    ),
+                    watch_time_hours = COALESCE(
+                        excluded.watch_time_hours, page_snapshots.watch_time_hours
+                    ),
+                    impressions = COALESCE(excluded.impressions, page_snapshots.impressions),
+                    ctr_pct = COALESCE(excluded.ctr_pct, page_snapshots.ctr_pct)
                 """,
                 (
                     dataset_id,
@@ -540,19 +609,24 @@ class DatasetStore:
             (dataset_id,),
         ).fetchall()
 
-        # Deduplicate strictly by (platform, video_id) keeping max(collected_at)
+        # Deduplicate strictly by (platform, video_id) keeping max(collected_at),
+        # and evaluate age_days/maturing dynamically against max(collected_at) of the dataset
         latest_by_key: dict[tuple[str, str], tuple[datetime, sqlite3.Row]] = {}
         snapshot_date_set: set[str] = set()
+        dataset_max_collected: datetime | None = None
         for row in all_vid_rows:
             col_dt = _parse_utc_dt(row["collected_at"])
             snapshot_date_set.add(col_dt.date().isoformat())
+            if dataset_max_collected is None or col_dt > dataset_max_collected:
+                dataset_max_collected = col_dt
             key = (row["platform"], row["video_id"])
             prev = latest_by_key.get(key)
             if prev is None or col_dt > prev[0]:
                 latest_by_key[key] = (col_dt, row)
 
         latest_videos = [
-            self._row_to_video(pair[1], links) for pair in latest_by_key.values()
+            self._row_to_video(pair[1], links, reference_at=dataset_max_collected)
+            for pair in latest_by_key.values()
         ]
         page_rows = [
             self._row_to_page(r)
@@ -771,6 +845,21 @@ class DatasetStore:
             ).fetchone()
             if exists is None:
                 return None
+
+            existing_videos = {
+                (r["platform"], r["video_id"])
+                for r in conn.execute(
+                    "SELECT DISTINCT platform, video_id FROM video_snapshots WHERE dataset_id = ?",
+                    (dataset_id,),
+                ).fetchall()
+            }
+            missing = [
+                f"{ref.platform}:{ref.video_id}"
+                for ref in videos
+                if (ref.platform, ref.video_id) not in existing_videos
+            ]
+            if missing:
+                raise MissingVideosError(missing)
 
             resolved_cid = (
                 content_id.strip()

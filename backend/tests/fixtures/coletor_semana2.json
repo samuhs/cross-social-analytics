@@ -1,0 +1,108 @@
+{
+  "coletado_em": "2026-12-10 ~15:00 BRT",
+  "resumo_semanal": {
+    "tiktok": {
+      "views": 26100,
+      "seguidores": 4380
+    },
+    "youtube": {
+      "views": 18900,
+      "inscritos": 3120
+    },
+    "instagram": {
+      "views": 15200,
+      "seguidores": 3490
+    }
+  },
+  "videos": {
+    "tiktok": [
+      {
+        "video_id": "tt_synth_001",
+        "titulo_legenda": "Guia pratico de SQLite local para dashboards",
+        "publicado_brt": "2026-12-01 14:00 BRT",
+        "coletado_em": "2026-12-10",
+        "visualizacoes": 19800,
+        "curtidas": 1510,
+        "comentarios": 84,
+        "compartilhamentos": 195,
+        "salvamentos": 390,
+        "espectadores_unicos": 14700,
+        "tempo_medio_assistido": "25,2s",
+        "duracao_s": 45,
+        "retencao_3s_pct": "69,0%",
+        "assistiu_ate_o_fim_pct": "32,4%",
+        "url": "https://www.tiktok.com/@synthlab/video/tt_synth_001"
+      },
+      {
+        "video_id": "tt_synth_week2_new",
+        "titulo": "Como estruturar snapshots semanais sem somar views",
+        "publicado_em": "2026-12-09T19:00:00-03:00",
+        "coletado_em": "2026-12-10",
+        "views": 4200,
+        "likes": 310,
+        "comments": 17,
+        "shares": 42,
+        "saves": 88,
+        "duracao_s": 41
+      }
+    ],
+    "youtube": [
+      {
+        "post_id": "yt_synth_001",
+        "titulo": "Guia pratico de SQLite local para dashboards #shorts",
+        "publicado_em": "2026-12-01T14:30:00-03:00",
+        "views": 13600,
+        "likes": 980,
+        "comments": 49,
+        "shares": 71,
+        "seguidores_ganhos": 79,
+        "tempo_assistido_h": 68.4,
+        "publico_espectadores": 10950,
+        "tempo_medio_assistido": 28.5,
+        "duracao_s": 45,
+        "continuou_assistindo_pct": 75.1,
+        "url": "https://www.youtube.com/shorts/yt_synth_001"
+      },
+      {
+        "video_id": "yt_synth_002",
+        "titulo": "Comparando formatos de exportacao CSV e JSON",
+        "publicado_em": "2026-11-29T11:00:00-03:00",
+        "views": 5300,
+        "likes": 302,
+        "comments": 18,
+        "shares": 21,
+        "inscritos_ganhos": 19,
+        "tempo_assistido_h": "18,2h",
+        "publico_espectadores": 4210,
+        "duracao_s": 52
+      }
+    ],
+    "instagram": [
+      {
+        "shortcode": "SynthReel01",
+        "titulo": "Guia pratico de SQLite local para dashboards",
+        "publicado_brt": "2026-12-01 15:00 BRT",
+        "views": 9400,
+        "likes": 780,
+        "comments": 41,
+        "shares": 118,
+        "saves": 310,
+        "contas_engajadas": 1020,
+        "espectadores_unicos": 7950,
+        "duracao_s": 45,
+        "url": "https://www.instagram.com/reel/SynthReel01/?igsh=synth"
+      },
+      {
+        "video_id": "SynthPost02",
+        "titulo": "Resumo visual de metricas de retencao",
+        "publicado_em": "2026-11-30T18:00:00-03:00",
+        "views": 5800,
+        "likes": 465,
+        "comments": 22,
+        "shares": 45,
+        "saves": 170,
+        "contas_engajadas": 615
+      }
+    ]
+  }
+}
