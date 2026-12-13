@@ -699,9 +699,7 @@ def compute_insights(
     hook_depth_pool = [
         v
         for v in f_videos
-        if not v.maturing
-        and v.retention_3s_pct is not None
-        and v.completion_rate_pct is not None
+        if not v.maturing and v.retention_3s_pct is not None and v.completion_rate_pct is not None
     ]
     if hook_depth_pool:
         strong_hook_dropoff = [

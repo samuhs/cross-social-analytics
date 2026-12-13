@@ -47,7 +47,7 @@ from app.services.csv_parser import (
     parse_videos_csv,
 )
 from app.services.ingestor import ingest_content
-from app.services.store import DatasetRecord, DatasetStore
+from app.services.store import DatasetRecord, DatasetStore, MissingVideosError
 
 router = APIRouter(prefix="/api/v1", tags=["analytics"])
 
@@ -106,8 +106,7 @@ def _parse_platforms(raw: list[str] | None) -> list[Platform] | None:
                 raise HTTPException(
                     status_code=400,
                     detail=(
-                        f"Invalid platform '{cleaned}'. "
-                        f"Allowed values: {sorted(ALLOWED_PLATFORMS)}"
+                        f"Invalid platform '{cleaned}'. Allowed values: {sorted(ALLOWED_PLATFORMS)}"
                     ),
                 )
             if cleaned not in parsed:
@@ -310,6 +309,12 @@ async def commit_import(
         pages_filename=pages_name,
     )
 
+    if len(result.videos) == 0 and len(result.pages) == 0:
+        raise HTTPException(
+            status_code=422,
+            detail=("No valid rows recognized in file — check the file format or column mapping."),
+        )
+
     if dataset_id:
         record, stats = store.upsert_into_dataset(
             dataset_id=dataset_id,
@@ -496,11 +501,14 @@ def post_match_confirmation(
 ) -> MatchConfirmationResponse:
     store = _get_store(request)
     if payload.confirm is not None:
-        confirmed = store.confirm_match(
-            dataset_id=dataset_id,
-            videos=payload.confirm.videos,
-            content_id=payload.confirm.content_id,
-        )
+        try:
+            confirmed = store.confirm_match(
+                dataset_id=dataset_id,
+                videos=payload.confirm.videos,
+                content_id=payload.confirm.content_id,
+            )
+        except MissingVideosError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         if confirmed is None:
             raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
         resolved_cid, links = confirmed

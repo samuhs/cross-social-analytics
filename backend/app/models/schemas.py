@@ -54,6 +54,9 @@ class VideoRow(BaseModel):
     retention_5s_pct: float | None = Field(default=None, ge=0.0)
     retention_30s_pct: float | None = Field(default=None, ge=0.0)
     stayed_to_watch_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    watch_time_hours: float | None = Field(default=None, ge=0.0)
+    audience_viewers: int | None = Field(default=None, ge=0)
+    engaged_accounts: int | None = Field(default=None, ge=0)
     url: str | None = None
 
     # Derived analytics fields

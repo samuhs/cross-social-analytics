@@ -96,9 +96,7 @@ def test_demo_analytics_endpoints_end_to_end() -> None:
     assert tv_cons["sample_size_n"] == ov_json["mature_videos"]
     assert tv_cons["sample_size_n"] < ov_json["total_videos"]
     assert len(tv_cons["points"]) == ov_json["total_videos"]
-    assert all(
-        pt["rolling_median"] is None for pt in tv_cons["points"] if pt["maturing"] is True
-    )
+    assert all(pt["rolling_median"] is None for pt in tv_cons["points"] if pt["maturing"] is True)
     ov_plat_medians = {p["platform"]: p["median_video_views"] for p in ov_json["platforms"]}
     assert ov_plat_medians == cross_json["platform_median_views"]
 
