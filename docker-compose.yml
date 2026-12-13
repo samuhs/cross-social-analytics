@@ -12,6 +12,9 @@ services:
       API_PORT: 8000
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CSA_DB_PATH: ${CSA_DB_PATH:-/app/data/local/analytics.db}
+    volumes:
+      - ./data/local:/app/data/local
     healthcheck:
       test:
         [

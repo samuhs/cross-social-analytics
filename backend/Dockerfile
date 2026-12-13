@@ -28,6 +28,7 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 COPY --from=builder /app/.venv /app/.venv
 COPY --chown=appuser:appgroup backend/app /app/backend/app
 COPY --chown=appuser:appgroup data /app/data
+RUN mkdir -p /app/data/local && chown -R appuser:appgroup /app/data/local
 
 USER appuser
 EXPOSE 8000

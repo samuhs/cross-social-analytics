@@ -1,11 +1,11 @@
-"""Exact CSV row models and FastAPI response contracts."""
+"""Exact CSV/JSON row models and FastAPI v1/v0.2 response contracts."""
 
 from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Platform = Literal["tiktok", "youtube", "instagram"]
 TrendDirection = Literal["up", "flat", "down", "insufficient_data"]
@@ -71,10 +71,16 @@ class ValidationErrorItem(BaseModel):
     message: str
 
 
+class ImportWarningItem(BaseModel):
+    row: int | None = None
+    column: str | None = None
+    message: str
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str = "cross-social-analytics-backend"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     datasets_loaded: int
 
 
@@ -82,14 +88,23 @@ class DatasetSummary(BaseModel):
     dataset_id: str
     name: str
     created_at: datetime
+    updated_at: datetime
     pages_row_count: int
     videos_row_count: int
+    unique_videos: int
+    raw_observations: int
+    snapshot_dates: list[str]
     platforms: list[Platform]
     is_demo: bool = False
 
 
 class DatasetListResponse(BaseModel):
     datasets: list[DatasetSummary]
+
+
+class DeleteDatasetResponse(BaseModel):
+    deleted: bool = True
+    dataset_id: str
 
 
 class UploadResponse(BaseModel):
@@ -99,6 +114,63 @@ class UploadResponse(BaseModel):
     videos_row_count: int
     validation_errors: list[ValidationErrorItem]
     null_rates: dict[str, dict[str, float]]
+
+
+class ImportPreviewResponse(BaseModel):
+    detected_format: Literal["csv", "json"]
+    source_columns: list[str]
+    inferred_mapping: dict[str, str]
+    sample_rows: list[dict[str, Any]]
+    total_rows: int
+    valid_rows: int
+    pages_total_rows: int = 0
+    pages_valid_rows: int = 0
+    null_counts: dict[str, int]
+    warnings: list[ImportWarningItem]
+    errors: list[ValidationErrorItem]
+
+
+class ImportCommitResponse(BaseModel):
+    dataset_id: str
+    name: str
+    raw_rows_processed: int
+    snapshots_upserted: int
+    unique_videos: int
+    overlap_videos_updated: int
+    pages_upserted: int = 0
+    warnings: list[ImportWarningItem]
+    errors: list[ValidationErrorItem]
+
+
+class SnapshotHistoryPoint(BaseModel):
+    collected_at: datetime
+    views: int
+    likes: int
+    comments: int
+    shares: int
+    age_days: float
+    maturing: bool
+
+
+class SnapshotEvolutionItem(BaseModel):
+    platform: Platform
+    video_id: str
+    title: str
+    content_id: str | None
+    snapshot_count: int
+    prev_collected_at: datetime
+    latest_collected_at: datetime
+    prev_views: int
+    latest_views: int
+    delta_views: int
+    delta_days: float
+    history: list[SnapshotHistoryPoint]
+
+
+class SnapshotEvolutionResponse(BaseModel):
+    dataset_id: str
+    total_tracked_videos: int
+    items: list[SnapshotEvolutionItem]
 
 
 class PlatformOverview(BaseModel):
@@ -289,3 +361,58 @@ class MatchSuggestionsResponse(BaseModel):
     unmatched_videos_count: int
     suggestions_count: int
     suggestions: list[MatchSuggestionItem]
+
+
+class VideoRef(BaseModel):
+    platform: Platform
+    video_id: str = Field(min_length=1)
+
+
+class ConfirmedLinkItem(BaseModel):
+    platform: Platform
+    video_id: str
+    content_id: str
+    updated_at: datetime
+
+
+class RejectedPairItem(BaseModel):
+    a_platform: Platform
+    a_video_id: str
+    b_platform: Platform
+    b_video_id: str
+    rejected_at: datetime
+
+
+class MatchesResponse(BaseModel):
+    dataset_id: str
+    confirmed_links: list[ConfirmedLinkItem]
+    rejected_pairs: list[RejectedPairItem]
+
+
+class ConfirmGroupAction(BaseModel):
+    content_id: str | None = None
+    videos: list[VideoRef] = Field(min_length=1)
+
+
+class RejectPairAction(BaseModel):
+    source: VideoRef
+    target: VideoRef
+
+
+class MatchConfirmationRequest(BaseModel):
+    confirm: ConfirmGroupAction | None = None
+    reject: RejectPairAction | None = None
+
+    @model_validator(mode="after")
+    def _validate_exactly_one_action(self) -> MatchConfirmationRequest:
+        if (self.confirm is None) == (self.reject is None):
+            raise ValueError("Provide exactly one of 'confirm' or 'reject'.")
+        return self
+
+
+class MatchConfirmationResponse(BaseModel):
+    dataset_id: str
+    action: Literal["confirm", "reject"]
+    content_id: str | None = None
+    confirmed_links: list[ConfirmedLinkItem] = Field(default_factory=list)
+    rejected_pair: RejectedPairItem | None = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,9 +14,12 @@ from app.config import settings
 from app.models.schemas import HealthResponse
 from app.services.store import DatasetStore
 
+_UNSET = object()
 
-def create_app() -> FastAPI:
-    store = DatasetStore()
+
+def create_app(db_path: Path | str | None | object = _UNSET) -> FastAPI:
+    resolved_db: Path | str | None = settings.db_path if db_path is _UNSET else db_path  # type: ignore[assignment]
+    store = DatasetStore(db_path=resolved_db)
     store.load_demo(settings.demo_dir)
 
     @asynccontextmanager
@@ -26,7 +30,7 @@ def create_app() -> FastAPI:
 
     application = FastAPI(
         title="Cross-Social Analytics API",
-        version="0.1.0",
+        version="0.2.0",
         description=(
             "Open-source cross-platform social media analytics engine for TikTok, "
             "YouTube Shorts, and Instagram."
