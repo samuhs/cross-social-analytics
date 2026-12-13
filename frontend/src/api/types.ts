@@ -15,8 +15,12 @@ export interface DatasetSummary {
   dataset_id: string;
   name: string;
   created_at: string;
+  updated_at?: string;
   pages_row_count: number;
   videos_row_count: number;
+  unique_videos?: number;
+  raw_observations?: number;
+  snapshot_dates?: string[];
   platforms: Platform[];
   is_demo: boolean;
 }
@@ -25,8 +29,19 @@ export interface DatasetListResponse {
   datasets: DatasetSummary[];
 }
 
+export interface DeleteDatasetResponse {
+  deleted: boolean;
+  dataset_id: string;
+}
+
 export interface ValidationErrorItem {
   file: string;
+  row: number | null;
+  column: string | null;
+  message: string;
+}
+
+export interface ImportWarningItem {
   row: number | null;
   column: string | null;
   message: string;
@@ -39,6 +54,63 @@ export interface UploadResponse {
   videos_row_count: number;
   validation_errors: ValidationErrorItem[];
   null_rates: Record<string, Record<string, number>>;
+}
+
+export interface ImportPreviewResponse {
+  detected_format: "csv" | "json";
+  source_columns: string[];
+  inferred_mapping: Record<string, string>;
+  sample_rows: Record<string, unknown>[];
+  total_rows: number;
+  valid_rows: number;
+  pages_total_rows: number;
+  pages_valid_rows: number;
+  null_counts: Record<string, number>;
+  warnings: ImportWarningItem[];
+  errors: ValidationErrorItem[];
+}
+
+export interface ImportCommitResponse {
+  dataset_id: string;
+  name: string;
+  raw_rows_processed: number;
+  snapshots_upserted: number;
+  unique_videos: number;
+  overlap_videos_updated: number;
+  pages_upserted: number;
+  warnings: ImportWarningItem[];
+  errors: ValidationErrorItem[];
+}
+
+export interface SnapshotHistoryPoint {
+  collected_at: string;
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  age_days: number;
+  maturing: boolean;
+}
+
+export interface SnapshotEvolutionItem {
+  platform: Platform;
+  video_id: string;
+  title: string;
+  content_id: string | null;
+  snapshot_count: number;
+  prev_collected_at: string;
+  latest_collected_at: string;
+  prev_views: number;
+  latest_views: number;
+  delta_views: number;
+  delta_days: number;
+  history: SnapshotHistoryPoint[];
+}
+
+export interface SnapshotEvolutionResponse {
+  dataset_id: string;
+  total_tracked_videos: number;
+  items: SnapshotEvolutionItem[];
 }
 
 export interface PlatformOverview {
@@ -247,6 +319,51 @@ export interface MatchSuggestionsResponse {
   unmatched_videos_count: number;
   suggestions_count: number;
   suggestions: MatchSuggestionItem[];
+}
+
+export interface VideoRef {
+  platform: Platform;
+  video_id: string;
+}
+
+export interface ConfirmedLinkItem {
+  platform: Platform;
+  video_id: string;
+  content_id: string;
+  updated_at: string;
+}
+
+export interface RejectedPairItem {
+  a_platform: Platform;
+  a_video_id: string;
+  b_platform: Platform;
+  b_video_id: string;
+  rejected_at: string;
+}
+
+export interface MatchesResponse {
+  dataset_id: string;
+  confirmed_links: ConfirmedLinkItem[];
+  rejected_pairs: RejectedPairItem[];
+}
+
+export interface MatchConfirmationRequest {
+  confirm?: {
+    content_id?: string | null;
+    videos: VideoRef[];
+  };
+  reject?: {
+    source: VideoRef;
+    target: VideoRef;
+  };
+}
+
+export interface MatchConfirmationResponse {
+  dataset_id: string;
+  action: "confirm" | "reject";
+  content_id?: string | null;
+  confirmed_links: ConfirmedLinkItem[];
+  rejected_pair?: RejectedPairItem | null;
 }
 
 export interface GlobalFilterState {

@@ -10,11 +10,12 @@ import { TrendDirectionBadge } from "../components/TrendsView";
 import { UploadModal } from "../components/UploadModal";
 import type {
   CrossPlatformResponse,
+  ImportCommitResponse,
+  ImportPreviewResponse,
   InsightsResponse,
   MatchSuggestionsResponse,
   OutliersResponse,
   OverviewResponse,
-  UploadResponse,
 } from "../api/types";
 
 afterEach(() => {
@@ -265,16 +266,47 @@ describe("statistical UI guardrails", () => {
     expect(onRunMatcher).toHaveBeenCalledTimes(1);
   });
 
-  it("uploads CSVs, renders row/column validation errors, and auto-selects dataset", async () => {
+  it("previews, maps, commits file and renders warnings/errors while auto-selecting dataset", async () => {
     const user = userEvent.setup();
-    const onUploaded = vi.fn();
+    const onCommitted = vi.fn();
 
-    const uploadMock: UploadResponse = {
-      dataset_id: "ds_test123",
-      name: "My Upload",
-      pages_row_count: 0,
-      videos_row_count: 2,
-      validation_errors: [
+    const previewMock: ImportPreviewResponse = {
+      detected_format: "csv",
+      source_columns: ["post_id", "titulo", "visualizacoes"],
+      inferred_mapping: {
+        post_id: "video_id",
+        titulo: "title",
+        visualizacoes: "views",
+      },
+      sample_rows: [
+        {
+          platform: "tiktok",
+          video_id: "tt_1",
+          title: "Synthetic Demo Video",
+          published_at: "2026-12-01T15:00:00Z",
+          collected_at: "2026-12-03T18:00:00Z",
+          views: 9300,
+          likes: 500,
+          comments: 12,
+          shares: 30,
+          saves: null,
+          duration_sec: 56,
+          retention_3s_pct: null,
+        },
+      ],
+      total_rows: 2,
+      valid_rows: 1,
+      pages_total_rows: 0,
+      pages_valid_rows: 0,
+      null_counts: { retention_3s_pct: 1 },
+      warnings: [
+        {
+          row: 2,
+          column: "views",
+          message: "Approximate shorthand '9,3 mil' normalized to 9300",
+        },
+      ],
+      errors: [
         {
           file: "videos.csv",
           row: 4,
@@ -282,19 +314,35 @@ describe("statistical UI guardrails", () => {
           message: "Expected integer, got 'bad'",
         },
       ],
-      null_rates: {
-        videos: { retention_3s_pct: 0.5 },
-      },
     };
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(JSON.stringify(uploadMock), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    const commitMock: ImportCommitResponse = {
+      dataset_id: "ds_test123",
+      name: "My Upload",
+      raw_rows_processed: 2,
+      snapshots_upserted: 1,
+      unique_videos: 1,
+      overlap_videos_updated: 0,
+      pages_upserted: 0,
+      warnings: previewMock.warnings,
+      errors: previewMock.errors,
+    };
 
-    render(<UploadModal open onClose={() => {}} onUploaded={onUploaded} />);
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(previewMock), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(commitMock), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    render(<UploadModal open onClose={() => {}} onCommitted={onCommitted} />);
 
     expect(screen.getByRole("link", { name: /videos_template\.csv/i })).toHaveAttribute(
       "href",
@@ -305,15 +353,24 @@ describe("statistical UI guardrails", () => {
       expect.stringContaining("/api/v1/templates/pages"),
     );
 
-    const fileInput = screen.getByLabelText("videos.csv");
-    const sampleFile = new File(["content_id,platform\n"], "videos.csv", { type: "text/csv" });
+    const fileInput = screen.getByLabelText(/Primary file/i);
+    const sampleFile = new File(["post_id,titulo,visualizacoes\n"], "videos.csv", {
+      type: "text/csv",
+    });
     await user.upload(fileInput, sampleFile);
-    await user.click(screen.getByRole("button", { name: /Upload & Analyze/i }));
+    await user.click(screen.getByRole("button", { name: /Preview & Map/i }));
 
     await waitFor(() => {
-      expect(onUploaded).toHaveBeenCalledWith(uploadMock);
+      expect(screen.getByText(/Approximate shorthand '9,3 mil'/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/row 4 \/ views/i)).toBeInTheDocument();
-    expect(screen.getByText(/videos\.retention_3s_pct: 50%/i)).toBeInTheDocument();
+    expect(screen.getByText(/retention_3s_pct: 1 null/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Commit Import/i }));
+
+    await waitFor(() => {
+      expect(onCommitted).toHaveBeenCalledWith(commitMock);
+    });
+    expect(screen.getByText(/Imported into/i)).toBeInTheDocument();
   });
 });
