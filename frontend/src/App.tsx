@@ -2,17 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
-  AlertCircle,
   BarChart3,
   GitCompare,
   Layers,
-  Moon,
-  RotateCcw,
   Sparkles,
-  Sun,
-  Trash2,
   TrendingUp,
-  Upload,
 } from "lucide-react";
 
 import { apiClient, ApiError } from "./api/client";
@@ -38,14 +32,14 @@ import { InsightsMatcherView } from "./components/InsightsMatcherView";
 import { PanelTransition } from "./components/MotionPrimitives";
 import { OutliersView } from "./components/OutliersView";
 import { OverviewView } from "./components/OverviewView";
-import { PlatformIcon } from "./components/PlatformBadge";
 import { TrendsView } from "./components/TrendsView";
 import { UploadModal } from "./components/UploadModal";
-import { ALL_PLATFORMS, PAGE_METRICS, PLATFORM_META, VIDEO_METRICS } from "./lib/format";
+import { AppShell, ErrorState, LoadingSkeleton, type NavItem } from "./ds";
+import { ALL_PLATFORMS, formatInt, PAGE_METRICS, VIDEO_METRICS } from "./lib/format";
 
 type ViewId = "overview" | "cross-platform" | "trends" | "evolution" | "outliers" | "insights";
 
-const NAV_TABS: { id: ViewId; label: string; icon: typeof BarChart3 }[] = [
+const NAV_TABS: (NavItem & { id: ViewId })[] = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "cross-platform", label: "Cross-Platform", icon: GitCompare },
   { id: "trends", label: "Trends", icon: TrendingUp },
@@ -284,7 +278,8 @@ export default function App() {
       await apiClient.deleteDataset(currentDataset.dataset_id);
       const updatedList = await loadDatasets();
       setDeleteDialogOpen(false);
-      const fallback = updatedList.find((d) => d.is_demo)?.dataset_id ?? updatedList[0]?.dataset_id ?? "demo";
+      const fallback =
+        updatedList.find((d) => d.is_demo)?.dataset_id ?? updatedList[0]?.dataset_id ?? "demo";
       setDatasetId(fallback);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to delete dataset.");
@@ -306,279 +301,61 @@ export default function App() {
   const filtersDirty =
     platforms.length < ALL_PLATFORMS.length || dateFrom !== "" || dateTo !== "";
 
+  const activeNav = NAV_TABS.find((t) => t.id === activeView) ?? NAV_TABS[0];
+  const videoCount = currentDataset?.unique_videos ?? currentDataset?.videos_row_count;
+  const snapshotCount = currentDataset?.raw_observations ?? currentDataset?.videos_row_count;
+  const contextChip =
+    videoCount !== undefined && snapshotCount !== undefined
+      ? `${formatInt(videoCount)} vídeos · ${formatInt(snapshotCount)} snapshots`
+      : undefined;
+
+  const hasCurrentData =
+    (activeView === "overview" && overview !== null) ||
+    (activeView === "cross-platform" && crossPlatform !== null) ||
+    (activeView === "trends" && trends !== null) ||
+    (activeView === "evolution" && evolution !== null) ||
+    (activeView === "outliers" && outliers !== null) ||
+    (activeView === "insights" && insights !== null);
+
   return (
-    <div className="min-h-screen">
-      <header
-        className="sticky top-0 z-30 border-b backdrop-blur-sm"
-        style={{
-          backgroundColor: "color-mix(in srgb, var(--canvas) 92%, transparent)",
-          borderColor: "var(--hairline)",
-        }}
+    <>
+      <AppShell
+        navItems={NAV_TABS}
+        activeView={activeView}
+        onSelectView={(id) => setActiveView(id as ViewId)}
+        pageTitle={activeNav?.label ?? "Overview"}
+        contextChip={contextChip}
+        datasets={datasets}
+        datasetId={datasetId}
+        onDatasetChange={setDatasetId}
+        onRequestDeleteDataset={
+          canDeleteCurrentDataset ? () => setDeleteDialogOpen(true) : undefined
+        }
+        onOpenImport={() => setUploadOpen(true)}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+        platforms={platforms}
+        onTogglePlatform={togglePlatform}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
+        filtersDirty={filtersDirty}
+        onResetFilters={resetFilters}
       >
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-8 w-8 items-center justify-center rounded-md text-xs font-bold tracking-tight text-white"
-              style={{ backgroundColor: "var(--ink)" }}
-            >
-              CS
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
-                  Cross-Social Analytics
-                </h1>
-                {currentDataset?.is_demo !== false && datasetId === "demo" && (
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
-                    style={{
-                      backgroundColor: "var(--accent-soft)",
-                      color: "var(--accent)",
-                    }}
-                  >
-                    Demo
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px]" style={{ color: "var(--ink-faint)" }}>
-                TikTok · YouTube Shorts · Instagram
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Select dataset"
-              value={datasetId}
-              onChange={(e) => setDatasetId(e.target.value)}
-              className="max-w-[220px] truncate rounded-md px-2.5 py-1.5 text-xs font-medium outline-none"
-              style={{
-                backgroundColor: "var(--surface)",
-                border: "1px solid var(--hairline-strong)",
-                color: "var(--ink)",
-              }}
-            >
-              {datasets.length === 0 ? (
-                <option value="demo">Synthetic Demo Dataset</option>
-              ) : (
-                datasets.map((ds) => {
-                  const vidCount = ds.unique_videos ?? ds.videos_row_count;
-                  const snapsSuffix =
-                    ds.snapshot_dates && ds.snapshot_dates.length > 1
-                      ? ` · ${ds.snapshot_dates.length}d`
-                      : "";
-                  return (
-                    <option key={ds.dataset_id} value={ds.dataset_id}>
-                      {ds.name} ({vidCount}v{snapsSuffix})
-                    </option>
-                  );
-                })
-              )}
-            </select>
-
-            {canDeleteCurrentDataset && (
-              <button
-                type="button"
-                aria-label="Delete selected dataset"
-                onClick={() => setDeleteDialogOpen(true)}
-                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-80"
-                style={{
-                  backgroundColor: "var(--surface)",
-                  border: "1px solid var(--crimson)",
-                  color: "var(--crimson)",
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Delete</span>
-              </button>
-            )}
-
-            <motion.button
-              whileTap={{ scale: 0.98 }}
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
-              style={{ backgroundColor: "var(--accent)" }}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Import Data</span>
-            </motion.button>
-
-            <button
-              type="button"
-              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-              aria-label="Toggle color theme"
-              className="rounded-md p-1.5 transition-colors"
-              style={{
-                backgroundColor: "var(--surface)",
-                border: "1px solid var(--hairline-strong)",
-                color: "var(--ink)",
-              }}
-            >
-              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <nav
-            aria-label="Dashboard views"
-            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg p-1"
-            style={{
-              backgroundColor: "var(--surface-subtle)",
-              border: "1px solid var(--hairline)",
-            }}
-          >
-            {NAV_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeView === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveView(tab.id)}
-                  className="relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                  style={{ color: active ? "var(--ink)" : "var(--ink-muted)" }}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="active-nav-pill"
-                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-md"
-                      style={{
-                        backgroundColor: "var(--surface)",
-                        border: "1px solid var(--hairline-strong)",
-                      }}
-                    />
-                  )}
-                  <Icon className="relative z-10 h-3.5 w-3.5" />
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="flex flex-wrap items-center gap-1.5"
-              role="group"
-              aria-label="Platform filters"
-            >
-              {ALL_PLATFORMS.map((plat) => {
-                const selected = platforms.includes(plat);
-                const meta = PLATFORM_META[plat];
-                return (
-                  <motion.button
-                    key={plat}
-                    whileTap={{ scale: 0.97 }}
-                    type="button"
-                    onClick={() => togglePlatform(plat)}
-                    aria-pressed={selected}
-                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-opacity"
-                    style={{
-                      backgroundColor: selected ? "var(--surface)" : "var(--surface-subtle)",
-                      border: `1px solid ${selected ? meta.cssVar : "var(--hairline)"}`,
-                      color: selected ? "var(--ink)" : "var(--ink-faint)",
-                      opacity: selected ? 1 : 0.65,
-                    }}
-                  >
-                    <PlatformIcon platform={plat} size={13} />
-                    <span>{meta.label}</span>
-                  </motion.button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                type="date"
-                aria-label="Date from"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                className="font-mono-num rounded-md px-2 py-1 text-xs outline-none"
-                style={{
-                  backgroundColor: "var(--surface)",
-                  border: "1px solid var(--hairline-strong)",
-                  color: "var(--ink)",
-                }}
-              />
-              <span className="text-xs" style={{ color: "var(--ink-faint)" }}>
-                to
-              </span>
-              <input
-                type="date"
-                aria-label="Date to"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                className="font-mono-num rounded-md px-2 py-1 text-xs outline-none"
-                style={{
-                  backgroundColor: "var(--surface)",
-                  border: "1px solid var(--hairline-strong)",
-                  color: "var(--ink)",
-                }}
-              />
-              {filtersDirty && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-opacity hover:opacity-80"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  Reset
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
         {error && (
-          <div
-            className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg px-4 py-3 text-xs"
-            style={{
-              backgroundColor: "var(--crimson-soft)",
-              color: "var(--crimson)",
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void fetchActiveData()}
-              className="rounded px-2.5 py-1 font-semibold underline"
-            >
-              Retry
-            </button>
+          <div className="mb-6">
+            <ErrorState message={error} onRetry={() => void fetchActiveData()} />
           </div>
         )}
 
-        {loading &&
-        !(
-          (activeView === "overview" && overview) ||
-          (activeView === "cross-platform" && crossPlatform) ||
-          (activeView === "trends" && trends) ||
-          (activeView === "evolution" && evolution) ||
-          (activeView === "outliers" && outliers) ||
-          (activeView === "insights" && insights)
-        ) ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((slot) => (
-              <div
-                key={slot}
-                className="editorial-card h-32 animate-pulse"
-                style={{ backgroundColor: "var(--surface-subtle)" }}
-              />
-            ))}
-          </div>
+        {loading && !hasCurrentData ? (
+          <LoadingSkeleton variant={activeView === "overview" ? "overview" : "kpi"} />
         ) : (
           <AnimatePresence mode="wait">
             {activeView === "overview" && overview && (
               <PanelTransition panelKey={`overview-${datasetId}`}>
-                <OverviewView data={overview} />
+                <OverviewView data={overview} onResetFilters={resetFilters} />
               </PanelTransition>
             )}
             {activeView === "cross-platform" && crossPlatform && (
@@ -626,7 +403,7 @@ export default function App() {
             )}
           </AnimatePresence>
         )}
-      </main>
+      </AppShell>
 
       <UploadModal
         open={uploadOpen}
@@ -641,7 +418,7 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
+            transition={{ duration: 0.12 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
             role="dialog"
             aria-modal="true"
@@ -649,21 +426,25 @@ export default function App() {
             onClick={() => !deleting && setDeleteDialogOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.98 }}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="editorial-card w-full max-w-md p-6"
+              className="ds-card w-full max-w-md p-6"
+              style={{
+                borderRadius: "var(--r-lg)",
+                boxShadow: "var(--shadow-pop)",
+              }}
               onClick={(e) => e.stopPropagation()}
             >
               <h2
                 id="delete-dataset-title"
-                className="text-base font-semibold tracking-tight"
+                className="ds-h2"
                 style={{ color: "var(--ink)" }}
               >
                 Delete saved dataset?
               </h2>
-              <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--ink-muted)" }}>
+              <p className="mt-2 text-[14px] leading-[20px]" style={{ color: "var(--muted)" }}>
                 This permanently removes{" "}
                 <strong style={{ color: "var(--ink)" }}>{currentDataset.name}</strong> (
                 <span className="font-mono-num">{currentDataset.dataset_id}</span>) along with all
@@ -675,9 +456,10 @@ export default function App() {
                   type="button"
                   disabled={deleting}
                   onClick={() => setDeleteDialogOpen(false)}
-                  className="rounded-md px-3.5 py-2 text-xs font-medium"
+                  className="ds-btn px-3.5 text-[14px] font-medium cursor-pointer"
                   style={{
-                    border: "1px solid var(--hairline-strong)",
+                    backgroundColor: "var(--surface)",
+                    border: "1px solid var(--line-strong)",
                     color: "var(--ink)",
                   }}
                 >
@@ -687,8 +469,11 @@ export default function App() {
                   type="button"
                   disabled={deleting}
                   onClick={() => void handleConfirmDeleteDataset()}
-                  className="rounded-md px-3.5 py-2 text-xs font-medium text-white disabled:opacity-50"
-                  style={{ backgroundColor: "var(--crimson)" }}
+                  className="ds-btn px-3.5 text-[14px] font-medium text-white cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--err)",
+                    border: "1px solid transparent",
+                  }}
                 >
                   {deleting ? "Deleting…" : "Confirm Delete"}
                 </button>
@@ -697,6 +482,6 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
