@@ -2,6 +2,54 @@ import type { Platform } from "../api/types";
 
 export const NULL_DISPLAY = "—";
 
+export const EMPTY_IMPORT_GUARD_MESSAGE =
+  "Nenhuma linha reconhecida no arquivo — verifique o formato/mapeamento";
+
+export const CANONICAL_VIDEO_FIELD_OPTIONS: { value: string; label: string; required?: boolean }[] =
+  [
+    { value: "ignore", label: "ignore (skip column)" },
+    { value: "platform", label: "platform *", required: true },
+    { value: "video_id", label: "video_id *", required: true },
+    { value: "title", label: "title *", required: true },
+    { value: "published_at", label: "published_at *", required: true },
+    { value: "collected_at", label: "collected_at *", required: true },
+    { value: "views", label: "views *", required: true },
+    { value: "likes", label: "likes *", required: true },
+    { value: "comments", label: "comments *", required: true },
+    { value: "shares", label: "shares *", required: true },
+    { value: "content_id", label: "content_id" },
+    { value: "duration_sec", label: "duration_sec" },
+    { value: "saves", label: "saves" },
+    { value: "reposts", label: "reposts" },
+    { value: "followers_gained", label: "followers_gained" },
+    { value: "unique_viewers", label: "unique_viewers" },
+    { value: "avg_watch_time_sec", label: "avg_watch_time_sec" },
+    { value: "completion_rate_pct", label: "completion_rate_pct" },
+    { value: "retention_3s_pct", label: "retention_3s_pct" },
+    { value: "retention_5s_pct", label: "retention_5s_pct" },
+    { value: "retention_30s_pct", label: "retention_30s_pct" },
+    { value: "stayed_to_watch_pct", label: "stayed_to_watch_pct" },
+    { value: "watch_time_hours", label: "watch_time_hours" },
+    { value: "audience_viewers", label: "audience_viewers" },
+    { value: "engaged_accounts", label: "engaged_accounts" },
+    { value: "url", label: "url" },
+  ];
+
+export const SAMPLE_PREVIEW_COLUMNS = [
+  "platform",
+  "video_id",
+  "title",
+  "published_at",
+  "collected_at",
+  "views",
+  "likes",
+  "comments",
+  "shares",
+  "saves",
+  "duration_sec",
+  "retention_3s_pct",
+] as const;
+
 export const ALL_PLATFORMS: readonly Platform[] = ["tiktok", "youtube", "instagram"] as const;
 
 export const VIDEO_METRICS: { value: string; label: string }[] = [
@@ -63,6 +111,17 @@ export function formatInt(value: number | null | undefined): string {
     return NULL_DISPLAY;
   }
   return Math.round(value).toLocaleString("en-US");
+}
+
+export function formatSignedInt(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return NULL_DISPLAY;
+  }
+  const rounded = Math.round(value);
+  if (rounded > 0) {
+    return `+${rounded.toLocaleString("en-US")}`;
+  }
+  return rounded.toLocaleString("en-US");
 }
 
 export function formatCompact(value: number | null | undefined): string {

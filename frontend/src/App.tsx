@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  Activity,
   AlertCircle,
   BarChart3,
   GitCompare,
@@ -9,6 +10,7 @@ import {
   RotateCcw,
   Sparkles,
   Sun,
+  Trash2,
   TrendingUp,
   Upload,
 } from "lucide-react";
@@ -18,16 +20,20 @@ import type {
   CrossPlatformResponse,
   DatasetSummary,
   Granularity,
+  ImportCommitResponse,
   InsightsResponse,
+  MatchesResponse,
+  MatchSuggestionItem,
   MatchSuggestionsRequest,
   MatchSuggestionsResponse,
   OutliersResponse,
   OverviewResponse,
   Platform,
+  SnapshotEvolutionResponse,
   TrendsResponse,
-  UploadResponse,
 } from "./api/types";
 import { CrossPlatformView } from "./components/CrossPlatformView";
+import { EvolutionView } from "./components/EvolutionView";
 import { InsightsMatcherView } from "./components/InsightsMatcherView";
 import { PanelTransition } from "./components/MotionPrimitives";
 import { OutliersView } from "./components/OutliersView";
@@ -37,15 +43,22 @@ import { TrendsView } from "./components/TrendsView";
 import { UploadModal } from "./components/UploadModal";
 import { ALL_PLATFORMS, PAGE_METRICS, PLATFORM_META, VIDEO_METRICS } from "./lib/format";
 
-type ViewId = "overview" | "cross-platform" | "trends" | "outliers" | "insights";
+type ViewId = "overview" | "cross-platform" | "trends" | "evolution" | "outliers" | "insights";
 
 const NAV_TABS: { id: ViewId; label: string; icon: typeof BarChart3 }[] = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "cross-platform", label: "Cross-Platform", icon: GitCompare },
   { id: "trends", label: "Trends", icon: TrendingUp },
+  { id: "evolution", label: "Evolution", icon: Activity },
   { id: "outliers", label: "Outliers", icon: Layers },
   { id: "insights", label: "Insights & Matcher", icon: Sparkles },
 ];
+
+const DEFAULT_MATCHER_PARAMS: MatchSuggestionsRequest = {
+  max_date_delta_days: 14,
+  max_duration_delta_sec: 3.0,
+  min_confidence: 0.45,
+};
 
 export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -54,6 +67,8 @@ export default function App() {
 
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [datasetId, setDatasetId] = useState<string>("demo");
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [platforms, setPlatforms] = useState<Platform[]>([...ALL_PLATFORMS]);
   const [dateFrom, setDateFrom] = useState<string>("");
@@ -65,9 +80,14 @@ export default function App() {
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [crossPlatform, setCrossPlatform] = useState<CrossPlatformResponse | null>(null);
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
+  const [evolution, setEvolution] = useState<SnapshotEvolutionResponse | null>(null);
   const [outliers, setOutliers] = useState<OutliersResponse | null>(null);
   const [insights, setInsights] = useState<InsightsResponse | null>(null);
   const [matchSuggestions, setMatchSuggestions] = useState<MatchSuggestionsResponse | null>(null);
+  const [matchesData, setMatchesData] = useState<MatchesResponse | null>(null);
+  const [matcherParams, setMatcherParams] = useState<MatchSuggestionsRequest>(
+    DEFAULT_MATCHER_PARAMS,
+  );
   const [matchLoading, setMatchLoading] = useState(false);
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -81,8 +101,9 @@ export default function App() {
     try {
       const list = await apiClient.listDatasets();
       setDatasets(list.datasets);
+      return list.datasets;
     } catch {
-      // handled by primary view fetch
+      return [];
     }
   }, []);
 
@@ -118,18 +139,23 @@ export default function App() {
           granularity: trendGranularity,
         });
         setTrends(res);
+      } else if (activeView === "evolution") {
+        const res = await apiClient.getSnapshotEvolution(datasetId);
+        setEvolution(res);
       } else if (activeView === "outliers") {
         const res = await apiClient.getOutliers(datasetId, {
           platforms: activePlatforms,
         });
         setOutliers(res);
       } else if (activeView === "insights") {
-        const [insRes, matchRes] = await Promise.all([
+        const [insRes, matchRes, decidedRes] = await Promise.all([
           apiClient.getInsights(datasetId, { platforms: activePlatforms }),
-          apiClient.postMatchSuggestions(datasetId),
+          apiClient.postMatchSuggestions(datasetId, matcherParams),
+          apiClient.getMatches(datasetId),
         ]);
         setInsights(insRes);
         setMatchSuggestions(matchRes);
+        setMatchesData(decidedRes);
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -149,6 +175,7 @@ export default function App() {
     minPlatforms,
     trendMetric,
     trendGranularity,
+    matcherParams,
   ]);
 
   useEffect(() => {
@@ -159,7 +186,7 @@ export default function App() {
     setPlatforms((prev) => {
       if (prev.includes(plat)) {
         if (prev.length === 1) {
-          return prev; // keep at least one platform selected
+          return prev;
         }
         return prev.filter((p) => p !== plat);
       }
@@ -176,10 +203,15 @@ export default function App() {
   }
 
   async function handleRunMatcher(params: MatchSuggestionsRequest) {
+    setMatcherParams(params);
     setMatchLoading(true);
     try {
-      const res = await apiClient.postMatchSuggestions(datasetId, params);
-      setMatchSuggestions(res);
+      const [sugRes, decidedRes] = await Promise.all([
+        apiClient.postMatchSuggestions(datasetId, params),
+        apiClient.getMatches(datasetId),
+      ]);
+      setMatchSuggestions(sugRes);
+      setMatchesData(decidedRes);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to run matcher.");
     } finally {
@@ -187,9 +219,79 @@ export default function App() {
     }
   }
 
-  function handleUploaded(result: UploadResponse) {
+  async function refreshAfterMatchDecision() {
+    const activePlatforms = platforms.length === ALL_PLATFORMS.length ? undefined : platforms;
+    const [sugRes, decidedRes, cpRes, ovRes] = await Promise.all([
+      apiClient.postMatchSuggestions(datasetId, matcherParams),
+      apiClient.getMatches(datasetId),
+      apiClient.getCrossPlatform(datasetId, {
+        platforms: activePlatforms,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        minPlatforms,
+      }),
+      apiClient.getOverview(datasetId, {
+        platforms: activePlatforms,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+      }),
+    ]);
+    setMatchSuggestions(sugRes);
+    setMatchesData(decidedRes);
+    setCrossPlatform(cpRes);
+    setOverview(ovRes);
+  }
+
+  async function handleConfirmMatch(sug: MatchSuggestionItem) {
+    await apiClient.confirmOrRejectMatch(datasetId, {
+      confirm: {
+        content_id: null,
+        videos: [
+          { platform: sug.source_video.platform, video_id: sug.source_video.video_id },
+          { platform: sug.candidate_video.platform, video_id: sug.candidate_video.video_id },
+        ],
+      },
+    });
+    await refreshAfterMatchDecision();
+  }
+
+  async function handleRejectMatch(sug: MatchSuggestionItem) {
+    await apiClient.confirmOrRejectMatch(datasetId, {
+      reject: {
+        source: { platform: sug.source_video.platform, video_id: sug.source_video.video_id },
+        target: { platform: sug.candidate_video.platform, video_id: sug.candidate_video.video_id },
+      },
+    });
+    await refreshAfterMatchDecision();
+  }
+
+  function handleCommitted(result: ImportCommitResponse) {
     void loadDatasets();
-    setDatasetId(result.dataset_id);
+    if (result.dataset_id === datasetId) {
+      void fetchActiveData();
+    } else {
+      setDatasetId(result.dataset_id);
+    }
+  }
+
+  async function handleConfirmDeleteDataset() {
+    if (!currentDataset || currentDataset.is_demo || currentDataset.dataset_id === "demo") {
+      return;
+    }
+    setDeleting(true);
+    setError(null);
+    try {
+      await apiClient.deleteDataset(currentDataset.dataset_id);
+      const updatedList = await loadDatasets();
+      setDeleteDialogOpen(false);
+      const fallback = updatedList.find((d) => d.is_demo)?.dataset_id ?? updatedList[0]?.dataset_id ?? "demo";
+      setDatasetId(fallback);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Failed to delete dataset.");
+      setDeleteDialogOpen(false);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function resetFilters() {
@@ -199,6 +301,8 @@ export default function App() {
   }
 
   const currentDataset = datasets.find((d) => d.dataset_id === datasetId);
+  const canDeleteCurrentDataset =
+    currentDataset !== undefined && !currentDataset.is_demo && currentDataset.dataset_id !== "demo";
   const filtersDirty =
     platforms.length < ALL_PLATFORMS.length || dateFrom !== "" || dateTo !== "";
 
@@ -247,7 +351,7 @@ export default function App() {
               aria-label="Select dataset"
               value={datasetId}
               onChange={(e) => setDatasetId(e.target.value)}
-              className="max-w-[200px] truncate rounded-md px-2.5 py-1.5 text-xs font-medium outline-none"
+              className="max-w-[220px] truncate rounded-md px-2.5 py-1.5 text-xs font-medium outline-none"
               style={{
                 backgroundColor: "var(--surface)",
                 border: "1px solid var(--hairline-strong)",
@@ -257,13 +361,37 @@ export default function App() {
               {datasets.length === 0 ? (
                 <option value="demo">Synthetic Demo Dataset</option>
               ) : (
-                datasets.map((ds) => (
-                  <option key={ds.dataset_id} value={ds.dataset_id}>
-                    {ds.name} ({ds.videos_row_count}v)
-                  </option>
-                ))
+                datasets.map((ds) => {
+                  const vidCount = ds.unique_videos ?? ds.videos_row_count;
+                  const snapsSuffix =
+                    ds.snapshot_dates && ds.snapshot_dates.length > 1
+                      ? ` · ${ds.snapshot_dates.length}d`
+                      : "";
+                  return (
+                    <option key={ds.dataset_id} value={ds.dataset_id}>
+                      {ds.name} ({vidCount}v{snapsSuffix})
+                    </option>
+                  );
+                })
               )}
             </select>
+
+            {canDeleteCurrentDataset && (
+              <button
+                type="button"
+                aria-label="Delete selected dataset"
+                onClick={() => setDeleteDialogOpen(true)}
+                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-80"
+                style={{
+                  backgroundColor: "var(--surface)",
+                  border: "1px solid var(--crimson)",
+                  color: "var(--crimson)",
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Delete</span>
+              </button>
+            )}
 
             <motion.button
               whileTap={{ scale: 0.98 }}
@@ -273,7 +401,7 @@ export default function App() {
               style={{ backgroundColor: "var(--accent)" }}
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>Upload CSV</span>
+              <span>Import Data</span>
             </motion.button>
 
             <button
@@ -333,7 +461,11 @@ export default function App() {
           </nav>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Platform filters">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Platform filters"
+            >
               {ALL_PLATFORMS.map((plat) => {
                 const selected = platforms.includes(plat);
                 const meta = PLATFORM_META[plat];
@@ -429,6 +561,7 @@ export default function App() {
           (activeView === "overview" && overview) ||
           (activeView === "cross-platform" && crossPlatform) ||
           (activeView === "trends" && trends) ||
+          (activeView === "evolution" && evolution) ||
           (activeView === "outliers" && outliers) ||
           (activeView === "insights" && insights)
         ) ? (
@@ -468,6 +601,11 @@ export default function App() {
                 />
               </PanelTransition>
             )}
+            {activeView === "evolution" && evolution && (
+              <PanelTransition panelKey={`evolution-${datasetId}`}>
+                <EvolutionView data={evolution} platforms={platforms} />
+              </PanelTransition>
+            )}
             {activeView === "outliers" && outliers && (
               <PanelTransition panelKey={`outliers-${datasetId}`}>
                 <OutliersView data={outliers} />
@@ -478,8 +616,11 @@ export default function App() {
                 <InsightsMatcherView
                   insightsData={insights}
                   matchData={matchSuggestions}
+                  matchesData={matchesData}
                   matchLoading={matchLoading}
                   onRunMatcher={(params) => void handleRunMatcher(params)}
+                  onConfirmMatch={handleConfirmMatch}
+                  onRejectMatch={handleRejectMatch}
                 />
               </PanelTransition>
             )}
@@ -489,9 +630,73 @@ export default function App() {
 
       <UploadModal
         open={uploadOpen}
+        datasets={datasets}
         onClose={() => setUploadOpen(false)}
-        onUploaded={handleUploaded}
+        onCommitted={handleCommitted}
       />
+
+      <AnimatePresence>
+        {deleteDialogOpen && canDeleteCurrentDataset && currentDataset && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-dataset-title"
+            onClick={() => !deleting && setDeleteDialogOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.98 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="editorial-card w-full max-w-md p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2
+                id="delete-dataset-title"
+                className="text-base font-semibold tracking-tight"
+                style={{ color: "var(--ink)" }}
+              >
+                Delete saved dataset?
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--ink-muted)" }}>
+                This permanently removes{" "}
+                <strong style={{ color: "var(--ink)" }}>{currentDataset.name}</strong> (
+                <span className="font-mono-num">{currentDataset.dataset_id}</span>) along with all
+                of its snapshots, confirmed links, and rejected match pairs from SQLite.
+              </p>
+
+              <div className="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteDialogOpen(false)}
+                  className="rounded-md px-3.5 py-2 text-xs font-medium"
+                  style={{
+                    border: "1px solid var(--hairline-strong)",
+                    color: "var(--ink)",
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void handleConfirmDeleteDataset()}
+                  className="rounded-md px-3.5 py-2 text-xs font-medium text-white disabled:opacity-50"
+                  style={{ backgroundColor: "var(--crimson)" }}
+                >
+                  {deleting ? "Deleting…" : "Confirm Delete"}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,14 +1,21 @@
 import type {
   CrossPlatformResponse,
   DatasetListResponse,
+  DeleteDatasetResponse,
   Granularity,
   HealthResponse,
+  ImportCommitResponse,
+  ImportPreviewResponse,
   InsightsResponse,
+  MatchConfirmationRequest,
+  MatchConfirmationResponse,
+  MatchesResponse,
   MatchSuggestionsRequest,
   MatchSuggestionsResponse,
   OutliersResponse,
   OverviewResponse,
   Platform,
+  SnapshotEvolutionResponse,
   TrendsResponse,
   UploadResponse,
 } from "./types";
@@ -69,6 +76,34 @@ function encodePlatforms(platforms?: Platform[]): string | undefined {
   return platforms.join(",");
 }
 
+function buildImportFormData(payload: {
+  file: File;
+  pagesFile?: File | null;
+  columnMapping?: Record<string, string> | null;
+  defaultCollectedAt?: string;
+  datasetId?: string;
+  name?: string;
+}): FormData {
+  const form = new FormData();
+  form.append("file", payload.file);
+  if (payload.pagesFile) {
+    form.append("pages_file", payload.pagesFile);
+  }
+  if (payload.columnMapping && Object.keys(payload.columnMapping).length > 0) {
+    form.append("column_mapping", JSON.stringify(payload.columnMapping));
+  }
+  if (payload.defaultCollectedAt && payload.defaultCollectedAt.trim()) {
+    form.append("default_collected_at", payload.defaultCollectedAt.trim());
+  }
+  if (payload.datasetId && payload.datasetId.trim()) {
+    form.append("dataset_id", payload.datasetId.trim());
+  }
+  if (payload.name && payload.name.trim()) {
+    form.append("name", payload.name.trim());
+  }
+  return form;
+}
+
 export const apiClient = {
   getHealth(): Promise<HealthResponse> {
     return requestJson<HealthResponse>("/health");
@@ -80,6 +115,12 @@ export const apiClient = {
 
   listDatasets(): Promise<DatasetListResponse> {
     return requestJson<DatasetListResponse>("/api/v1/datasets");
+  },
+
+  deleteDataset(datasetId: string): Promise<DeleteDatasetResponse> {
+    return requestJson<DeleteDatasetResponse>(`/api/v1/datasets/${datasetId}`, {
+      method: "DELETE",
+    });
   },
 
   uploadDataset(payload: {
@@ -101,6 +142,39 @@ export const apiClient = {
       method: "POST",
       body: form,
     });
+  },
+
+  previewImport(payload: {
+    file: File;
+    pagesFile?: File | null;
+    columnMapping?: Record<string, string> | null;
+    defaultCollectedAt?: string;
+    datasetId?: string;
+  }): Promise<ImportPreviewResponse> {
+    return requestJson<ImportPreviewResponse>("/api/v1/datasets/import/preview", {
+      method: "POST",
+      body: buildImportFormData(payload),
+    });
+  },
+
+  commitImport(payload: {
+    file: File;
+    pagesFile?: File | null;
+    columnMapping?: Record<string, string> | null;
+    defaultCollectedAt?: string;
+    datasetId?: string;
+    name?: string;
+  }): Promise<ImportCommitResponse> {
+    return requestJson<ImportCommitResponse>("/api/v1/datasets/import/commit", {
+      method: "POST",
+      body: buildImportFormData(payload),
+    });
+  },
+
+  getSnapshotEvolution(datasetId: string): Promise<SnapshotEvolutionResponse> {
+    return requestJson<SnapshotEvolutionResponse>(
+      `/api/v1/datasets/${datasetId}/snapshots/evolution`,
+    );
   },
 
   getOverview(
@@ -185,6 +259,24 @@ export const apiClient = {
           max_duration_delta_sec: body?.max_duration_delta_sec ?? 3.0,
           min_confidence: body?.min_confidence ?? 0.45,
         }),
+      },
+    );
+  },
+
+  getMatches(datasetId: string): Promise<MatchesResponse> {
+    return requestJson<MatchesResponse>(`/api/v1/datasets/${datasetId}/matches`);
+  },
+
+  confirmOrRejectMatch(
+    datasetId: string,
+    body: MatchConfirmationRequest,
+  ): Promise<MatchConfirmationResponse> {
+    return requestJson<MatchConfirmationResponse>(
+      `/api/v1/datasets/${datasetId}/match-confirmations`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       },
     );
   },
