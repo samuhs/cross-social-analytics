@@ -929,10 +929,12 @@ def compute_match_suggestions(
     dataset_id: str,
     videos: list[VideoRow],
     request: MatchSuggestionsRequest,
+    rejected_pairs: set[tuple[str, str]] | None = None,
 ) -> MatchSuggestionsResponse:
     unmatched = [v for v in videos if v.content_id is None]
     suggestions: list[MatchSuggestionItem] = []
     seen_pairs: set[tuple[str, str]] = set()
+    excluded_pairs = rejected_pairs or set()
 
     for src in unmatched:
         for cand in videos:
@@ -944,6 +946,8 @@ def compute_match_suggestions(
             pair_key = tuple(
                 sorted([f"{src.platform}:{src.video_id}", f"{cand.platform}:{cand.video_id}"])
             )
+            if pair_key in excluded_pairs:
+                continue
             if cand.content_id is None and pair_key in seen_pairs:
                 continue
 

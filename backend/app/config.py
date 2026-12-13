@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
     log_level: str = "INFO"
     data_dir: Path = _default_data_dir()
+    csa_db_path: Path | None = None
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -38,6 +39,12 @@ class Settings(BaseSettings):
     @property
     def templates_dir(self) -> Path:
         return self.data_dir / "templates"
+
+    @property
+    def db_path(self) -> Path:
+        if self.csa_db_path is not None:
+            return self.csa_db_path
+        return self.data_dir / "local" / "analytics.db"
 
 
 settings = Settings()

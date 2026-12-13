@@ -27,6 +27,9 @@ dist-ssr/
 .env.*
 !.env.example
 
+# Local SQLite database & user uploads
+data/local/
+
 # Docker & OS
 .DS_Store
 Thumbs.db

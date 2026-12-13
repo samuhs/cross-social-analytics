@@ -21,7 +21,7 @@ Interactive OpenAPI docs: `http://localhost:8000/docs` | Raw schema: `http://loc
 {
   "status": "ok",
   "service": "cross-social-analytics-backend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "datasets_loaded": 1
 }
 ```
@@ -41,11 +41,11 @@ Interactive OpenAPI docs: `http://localhost:8000/docs` | Raw schema: `http://loc
 
 ---
 
-## 3. List Datasets
+## 3. List & Delete Datasets
 
 `GET /api/v1/datasets`
 
-Preloaded with `dataset_id = "demo"`.
+Preloaded with `dataset_id = "demo"` (persisted in SQLite at `CSA_DB_PATH`).
 
 ```json
 {
@@ -54,12 +54,27 @@ Preloaded with `dataset_id = "demo"`.
       "dataset_id": "demo",
       "name": "Synthetic Demo Dataset",
       "created_at": "2026-05-25T18:00:00Z",
+      "updated_at": "2026-05-25T18:00:00Z",
       "pages_row_count": 36,
       "videos_row_count": 58,
+      "unique_videos": 58,
+      "raw_observations": 58,
+      "snapshot_dates": ["2026-03-02", "2026-05-25"],
       "platforms": ["tiktok", "youtube", "instagram"],
       "is_demo": true
     }
   ]
+}
+```
+
+`DELETE /api/v1/datasets/{dataset_id}`
+
+Deletes a user dataset and all associated snapshots, confirmed links, and rejected pairs. Returns `400` if attempting to delete `"demo"`, `404` if not found.
+
+```json
+{
+  "deleted": true,
+  "dataset_id": "ds_a1b2c3d4e5"
 }
 ```
 
@@ -379,5 +394,173 @@ Matches unmatched videos (`content_id == null`) against videos on **different pl
       "requires_human_confirmation": true
     }
   ]
+}
+```
+
+---
+
+## 11. Generic CSV / JSON Import (Preview & Commit — v0.2)
+
+Supports raw CSV files with arbitrary headers and flat or nested weekly JSON exports (PT/EN alias mapping + null-safe normalizers for `"0:56"`, `"26,4%"`, `"+1"`, `"9.292"`, `"9,3 mil"`, `"2026-12-13 ~12:45 BRT"`, and `collected_at` fallback).
+
+### Preview (Zero DB Writes)
+
+`POST /api/v1/datasets/import/preview`
+
+- Content-Type: `multipart/form-data`
+- Form fields: `file` (`.csv` or `.json`, required), `pages_file` (optional `.csv`), `column_mapping` (optional JSON object string), `default_collected_at` (optional ISO/annotated timestamp), `dataset_id` (optional existing dataset id).
+
+```json
+{
+  "detected_format": "json",
+  "source_columns": ["post_id", "titulo", "publicado_brt", "visualizacoes", "curtidas"],
+  "inferred_mapping": {
+    "post_id": "video_id",
+    "titulo": "title",
+    "publicado_brt": "published_at",
+    "visualizacoes": "views",
+    "curtidas": "likes"
+  },
+  "sample_rows": [],
+  "total_rows": 24,
+  "valid_rows": 24,
+  "pages_total_rows": 3,
+  "pages_valid_rows": 3,
+  "null_counts": { "saves": 8, "retention_3s_pct": 6 },
+  "warnings": [
+    { "row": 2, "column": "views", "message": "Approximate shorthand '9,3 mil' normalized to 9300" }
+  ],
+  "errors": []
+}
+```
+
+### Commit (Create or Upsert Into Existing Dataset)
+
+`POST /api/v1/datasets/import/commit`
+
+- Content-Type: `multipart/form-data`
+- Form fields: `file` (required), `pages_file` (optional), `column_mapping` (optional JSON), `default_collected_at` (optional), `dataset_id` (optional — appends/upserts snapshots into an existing dataset), `name` (optional — used when creating a new dataset).
+
+```json
+{
+  "dataset_id": "ds_a1b2c3d4e5",
+  "name": "Weekly Export",
+  "raw_rows_processed": 24,
+  "snapshots_upserted": 24,
+  "unique_videos": 20,
+  "overlap_videos_updated": 4,
+  "pages_upserted": 3,
+  "warnings": [],
+  "errors": []
+}
+```
+
+---
+
+## 12. Multi-Snapshot Evolution (v0.2)
+
+`GET /api/v1/datasets/{dataset_id}/snapshots/evolution`
+
+All standard analytics endpoints (`/overview`, `/cross-platform`, `/trends`, `/outliers`, `/insights`, `/match-suggestions`) deduplicate `video_snapshots` by `(platform, video_id)` using strictly the **latest snapshot (`max(collected_at)`)**. This endpoint exposes longitudinal view growth for videos observed in `>= 2` snapshots.
+
+```json
+{
+  "dataset_id": "ds_a1b2c3d4e5",
+  "total_tracked_videos": 1,
+  "items": [
+    {
+      "platform": "tiktok",
+      "video_id": "tt_w1",
+      "title": "Synthetic Caching Deep Dive",
+      "content_id": "CID-001",
+      "snapshot_count": 2,
+      "prev_collected_at": "2026-12-03T18:00:00Z",
+      "latest_collected_at": "2026-12-10T18:00:00Z",
+      "prev_views": 1200,
+      "latest_views": 6500,
+      "delta_views": 5300,
+      "delta_days": 7.0,
+      "history": [
+        {
+          "collected_at": "2026-12-03T18:00:00Z",
+          "views": 1200,
+          "likes": 90,
+          "comments": 8,
+          "shares": 14,
+          "age_days": 1.125,
+          "maturing": true
+        },
+        {
+          "collected_at": "2026-12-10T18:00:00Z",
+          "views": 6500,
+          "likes": 430,
+          "comments": 28,
+          "shares": 75,
+          "age_days": 8.125,
+          "maturing": false
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## 13. Persisted Matcher Confirmations & Rejections (v0.2)
+
+### List Persisted Links & Rejections
+
+`GET /api/v1/datasets/{dataset_id}/matches`
+
+```json
+{
+  "dataset_id": "ds_a1b2c3d4e5",
+  "confirmed_links": [
+    {
+      "platform": "tiktok",
+      "video_id": "tt_w1",
+      "content_id": "CID-001",
+      "updated_at": "2026-12-10T19:00:00Z"
+    }
+  ],
+  "rejected_pairs": [
+    {
+      "a_platform": "instagram",
+      "a_video_id": "ig_x",
+      "b_platform": "tiktok",
+      "b_video_id": "tt_y",
+      "rejected_at": "2026-12-10T19:05:00Z"
+    }
+  ]
+}
+```
+
+### Confirm Group or Reject Pair
+
+`POST /api/v1/datasets/{dataset_id}/match-confirmations`
+
+Confirm a group (auto-generates `CID-xxx` if `content_id` is omitted; overlaid automatically on all analytics endpoints and future snapshots):
+
+```json
+{
+  "confirm": {
+    "content_id": null,
+    "videos": [
+      { "platform": "tiktok", "video_id": "tt_w1" },
+      { "platform": "youtube", "video_id": "yt_w1" }
+    ]
+  }
+}
+```
+
+Or reject a candidate pair (stored canonically and excluded from future `POST /match-suggestions` calls):
+
+```json
+{
+  "reject": {
+    "source": { "platform": "instagram", "video_id": "ig_x" },
+    "target": { "platform": "tiktok", "video_id": "tt_y" }
+  }
 }
 ```
